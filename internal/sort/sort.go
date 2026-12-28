@@ -82,11 +82,14 @@ func SortWithOptions(activeIDs []string, mods []*rimworld.Mod, settings RuleSett
 	rules := col.Collect()
 	tiers := AssignTiers(activeIDs, rules)
 
-	// 去重后的当前顺序（规范化基础 ID）。
+	// 去重后的当前顺序（规范化基础 ID）。rawByKey 记住每个基础 ID 在启用列表中的
+	// 原始写法，输出时原样保留（包括 _steam 后缀与大小写）。
 	pos := map[string]int{}
 	var order []string
+	rawByKey := map[string]string{}
 	for _, raw := range activeIDs {
-		key := normalizeID(raw)
+		trimmed := strings.TrimSpace(raw)
+		key := normalizeID(trimmed)
 		if key == "" {
 			continue
 		}
@@ -95,6 +98,18 @@ func SortWithOptions(activeIDs []string, mods []*rimworld.Mod, settings RuleSett
 		}
 		pos[key] = len(order)
 		order = append(order, key)
+		rawByKey[key] = trimmed
+	}
+	toRaw := func(keys []string) []string {
+		out := make([]string, len(keys))
+		for i, k := range keys {
+			if raw, ok := rawByKey[k]; ok {
+				out[i] = raw
+			} else {
+				out[i] = k
+			}
+		}
+		return out
 	}
 
 	res := SortResult{AppliedTiers: tiers}
@@ -156,7 +171,7 @@ func SortWithOptions(activeIDs []string, mods []*rimworld.Mod, settings RuleSett
 			finalOrder = append(finalOrder, id)
 		}
 	}
-	res.Order = finalOrder
+	res.Order = toRaw(finalOrder)
 	return res
 }
 

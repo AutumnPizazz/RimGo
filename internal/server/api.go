@@ -482,25 +482,29 @@ func (s *Server) handleSort(w http.ResponseWriter, r *http.Request) {
 			modName[rimworld.NormalizeID(m.PackageID)] = m.Name
 		}
 	}
-	before := make([]string, 0, len(active))
-	for _, raw := range active {
-		if key := rimworld.NormalizeID(raw); key != "" {
-			before = append(before, key)
-		}
-	}
-	// 保持与 active 一致的规范 ID 列表（去重）
+	// before/after 都保留启用列表中的原始写法（含大小写和 _steam 后缀）。
+	var before []string
 	seen := map[string]bool{}
-	var normalizedActive []string
-	for _, id := range before {
-		if !seen[id] {
-			seen[id] = true
-			normalizedActive = append(normalizedActive, id)
+	for _, raw := range active {
+		raw = strings.TrimSpace(raw)
+		key := rimworld.NormalizeID(raw)
+		if key == "" || seen[key] {
+			continue
 		}
+		seen[key] = true
+		before = append(before, raw)
+	}
+	normalizeAll := func(list []string) []string {
+		out := make([]string, len(list))
+		for i, id := range list {
+			out[i] = rimworld.NormalizeID(id)
+		}
+		return out
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"before":     normalizedActive,
+		"before":     before,
 		"after":      res.Order,
-		"changed":    !equalStrings(normalizedActive, res.Order),
+		"changed":    !equalStrings(normalizeAll(before), normalizeAll(res.Order)),
 		"unresolved": res.Unresolved,
 		"cycles":     res.Cycles,
 		"tiers":      res.AppliedTiers,

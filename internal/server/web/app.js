@@ -841,10 +841,9 @@ function openSortPreview(res) {
   const nameOf = id => names[id] || activeDisplayName(id) || id;
   const before = res.before || [];
   const after = res.after || [];
-  const beforeSet = new Set(before);
-  const afterSet = new Set(after);
+  const beforeNorm = before.map(normId);
   const rows = after.map((id, i) => {
-    const oldIdx = before.indexOf(id);
+    const oldIdx = beforeNorm.indexOf(normId(id));
     const moved = oldIdx !== i;
     return `<div class="row" style="padding:4px 8px">
       <span class="muted" style="width:26px;text-align:right">${i + 1}</span>
@@ -881,9 +880,9 @@ async function saveActive() {
   try {
     const resp = await api('/api/save', { method: 'POST', body: { activeMods: state.active } });
     setDirty(false);
-    state.savedActive = (resp.activeMods || state.active).slice();
-    state.active = state.savedActive.slice();
     await loadAll();
+    state.savedActive = (state.state.activeMods || resp.activeMods || state.active).slice();
+    state.active = state.savedActive.slice();
     render();
     toast('已保存 ModsConfig.xml' + (resp.backup ? '，备份：' + resp.backup.name : ''), 'ok');
   } catch (e) {
@@ -895,9 +894,9 @@ async function doSave(extra) {
   try {
     const resp = await api('/api/save', { method: 'POST', body: Object.assign({ activeMods: state.active }, extra) });
     setDirty(false);
-    state.savedActive = (resp.activeMods || state.active).slice();
-    state.active = state.savedActive.slice();
     await loadAll();
+    state.savedActive = (state.state.activeMods || resp.activeMods || state.active).slice();
+    state.active = state.savedActive.slice();
     render();
     toast('已保存 ModsConfig.xml' + (resp.backup ? '，备份：' + resp.backup.name : ''), 'ok');
   } catch (e) {

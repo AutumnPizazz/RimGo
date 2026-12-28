@@ -532,3 +532,31 @@ func TestProfileCompare(t *testing.T) {
 		t.Errorf("missing params: %d %v", resp.StatusCode, data)
 	}
 }
+
+func TestSortPreservesSteamSuffixAndCase(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	// 保存一个带 _steam 后缀与大小写的启用列表
+	resp, data, _ := c.do("POST", "/api/sort", map[string]any{
+		"activeMods": []string{"Test.Dep", "Brrainz.Harmony_steam", "test.consumer"},
+	}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("sort: %d %v", resp.StatusCode, data)
+	}
+	after := toStrings(data["after"])
+	// 排序保持输入原始写法（包括 _steam 后缀与大小写）；dep 在 consumer 前
+	idxDep, idxConsumer := indexOf(after, "Test.Dep"), indexOf(after, "test.consumer")
+	if idxDep < 0 || idxConsumer < 0 || idxDep > idxConsumer {
+		t.Errorf("after = %v", after)
+	}
+	foundHarmony := false
+	for _, id := range after {
+		if id == "Brrainz.Harmony_steam" {
+			foundHarmony = true
+		}
+	}
+	if !foundHarmony {
+		t.Errorf("_steam suffix should be preserved: %v", after)
+	}
+}
