@@ -9,51 +9,17 @@ import (
 	"rimgo/internal/rimworld"
 )
 
-// ModSource 是模组来源。
-type ModSource string
+// ModSource 与 Mod 复用领域层定义。
+type ModSource = rimworld.ModSource
 
 const (
-	SourceLudeon        ModSource = "LUDEON"
-	SourceLocal         ModSource = "LOCAL"
-	SourceSteamWorkshop ModSource = "STEAM_WORKSHOP"
+	SourceLudeon        = rimworld.SourceLudeon
+	SourceLocal         = rimworld.SourceLocal
+	SourceSteamWorkshop = rimworld.SourceSteamWorkshop
 )
 
-// Mod 是一个已扫描的模组。
-type Mod struct {
-	PackageID            string   `json:"packageId"` // 小写
-	RawPackageID         string   `json:"rawPackageId"`
-	LegacyID             bool     `json:"legacyId"`
-	Name                 string   `json:"name"`
-	Author               string   `json:"author"`
-	Description          string   `json:"description"`
-	SupportedVersions    []string `json:"supportedVersions,omitempty"`
-	HasSupportedVersions bool     `json:"hasSupportedVersions"`
-
-	Dependencies     []rimworld.Dependency `json:"dependencies,omitempty"`
-	LoadAfter        []string              `json:"loadAfter,omitempty"`
-	LoadBefore       []string              `json:"loadBefore,omitempty"`
-	ForceLoadAfter   []string              `json:"forceLoadAfter,omitempty"`
-	ForceLoadBefore  []string              `json:"forceLoadBefore,omitempty"`
-	IncompatibleWith []string              `json:"incompatibleWith,omitempty"`
-
-	Source    ModSource `json:"source"`
-	Path      string    `json:"path"`
-	AboutPath string    `json:"aboutPath"`
-	// Disabled 表示只存在 About.xml.disabled（物理禁用）；仍照常解析元数据。
-	Disabled bool `json:"disabled"`
-	// WorkshopID 是工坊模组目录名（数字字符串）。
-	WorkshopID string `json:"workshopId,omitempty"`
-	// HasLoadFolders / Has17Block / Has17Content 来自 LoadFolders.xml。
-	HasLoadFolders bool `json:"hasLoadFolders"`
-	Has17Block     bool `json:"has17Block"`
-	Has17Content   bool `json:"has17Content"`
-	// PreviewPath 是存在时的 About/Preview.png 路径。
-	PreviewPath string `json:"previewPath,omitempty"`
-
-	// Unparseable 表示 About.xml 解析失败或缺少可用元数据。
-	Unparseable      bool   `json:"unparseable,omitempty"`
-	UnparseableCause string `json:"unparseableCause,omitempty"`
-}
+// Mod 是已扫描模组在 scan 包的别名。
+type Mod = rimworld.Mod
 
 // ScanInput 描述要扫描的目录。
 type ScanInput struct {
