@@ -2,17 +2,26 @@
 
 ## 里程碑
 
-**M1：只读内核**
+**M1：只读内核（已完成）**
 路径自动探测（Steam 库、游戏目录、本地 `Mods/`、工坊目录、用户数据目录）、模组扫描、`About.xml` / `ModsConfig.xml` 解析、诊断。产出可以命令行或测试直接调用，没有 UI。开发机上本体 `Data/` 有 6 个官方模块，但 `Mods/` 和工坊目录目前为空，需要准备一份测试模组集（可以是从配置里出现的 ID 构造的最小 `About.xml` 夹具）。
 
-**M2：WebUI 最小闭环**
+**M2：WebUI 最小闭环（已完成）**
 只读页面加启用列表的读写、保存和备份。首次启动设置、模组列表、保存动作。可以不用自动排序。
 
-**M3：排序与方案**
+**M3：排序与方案（已完成）**
 分层与拓扑排序、社区规则下载与缓存、冲突诊断展示、配置方案的保存与对比、备份恢复。
 
 **M4：跨平台打磨**
 交叉编译 `GOOS=windows` / `darwin` 产物，Windows 路径探测和进程检测按 RimCrow 的做法用平台注入和夹具测试，打包脚本，Windows 下原子写入的边界情况。
+
+## 当前实现对照
+
+- 领域层：`internal/rimworld`（XML 树、`About.xml`、`ModsConfig.xml`、`LoadFolders.xml`、旧式 packageId、静态诊断、副本选择与 `_steam` 后缀）
+- 扫描：`internal/scan`（三平台探测、官方 `ExpansionDefs.xml` 兜底、本地/工坊扫描、按目录 mtime 缓存）
+- 排序：`internal/sort`（原生/用户/社区规则合并、四层分层、带优先级 Kahn、加权破环、顺序诊断）
+- 存储：`internal/store`（配置、方案、备份、原子写入、进程检测、`ModsConfig.xml` 保存与恢复）
+- 服务与界面：`internal/server`（JSON API、Host/Origin/X-Token/Content-Type 防护、`go:embed` 内嵌原生 HTML/CSS/JS 单页）
+- 入口：`cmd/rimgo`（`-addr`、`-no-browser`、`-data-dir`、`-version`；仅监听环回地址）
 
 **之后按需评估**
 工坊搜索与下载、日志分析、贴图优化、导入导出分享码、多环境隔离、场景模组 `.rsc`、外部元数据库（SteamDB、Use This Instead、No Version Warning）、RimCrow 的联锁组、语言包贴靠、智能插入。
