@@ -223,3 +223,33 @@ func TestScanRealGame(t *testing.T) {
 		}
 	}
 }
+
+func TestScanOfficialMissingAboutFallsBackToExpansionDefs(t *testing.T) {
+	root := t.TempDir()
+	game := filepath.Join(root, "game")
+	makeGameDir(t, game)
+	// 官方模块目录存在但没有任何 About 文件
+	if err := os.MkdirAll(filepath.Join(game, "Data", "Royalty", "Defs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(game, "Data", "Core", "Defs", "Misc", "ExpansionDefs", "ExpansionDefs.xml"), `<Defs>
+  <ExpansionDef><label>Royalty</label><description>Royalty desc</description><linkedMod>Ludeon.RimWorld.Royalty</linkedMod></ExpansionDef>
+</Defs>`)
+	res := Scan(ScanInput{GameDirs: []string{game}})
+	if len(res.Mods) != 1 {
+		t.Fatalf("mods = %+v", res.Mods)
+	}
+	m := res.Mods[0]
+	if m.PackageID != "ludeon.rimworld.royalty" || m.Name != "Royalty" || m.Description != "Royalty desc" || m.Source != SourceLudeon || m.Unparseable {
+		t.Errorf("fallback = %+v", m)
+	}
+	// 非官方目录缺失 About 不应因 ExpansionDefs 被误判
+	local := filepath.Join(game, "Mods", "EmptyOfficialLike")
+	if err := os.MkdirAll(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res = Scan(ScanInput{GameDirs: []string{game}, LocalModDirs: []string{filepath.Join(game, "Mods")}})
+	if len(res.Mods) != 1 {
+		t.Errorf("local empty dir should not be scanned: %+v", res.Mods)
+	}
+}

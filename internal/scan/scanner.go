@@ -58,6 +58,14 @@ func Scan(in ScanInput) *ScanResult {
 				continue
 			}
 			if mod == nil {
+				// 官方模块缺失 About.xml 时回退 ExpansionDefs.xml 取 packageId、名称和描述。
+				if fb, ok := fallbackOfficial(modDir, filepath.Join(modDir, "About", "About.xml"), SourceLudeon, "", false, expansionDefs); ok {
+					fb.HasLoadFolders = false
+					scanLoadFolders(fb)
+					mod = fb
+				}
+			}
+			if mod == nil {
 				continue
 			}
 			key := filepath.Clean(mod.Path)
