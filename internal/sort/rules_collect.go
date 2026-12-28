@@ -49,11 +49,11 @@ var TierZeroOrder = []string{
 
 // ResolvedRules 是一个模组合并后的规则视图。
 type ResolvedRules struct {
-	Order      []OrderRule   // 所有生效边，from 必须在 to 之前
-	Top        bool          // 是否路由到第 1 层
-	Bottom     bool          // 是否路由到第 3 层
-	TopRule    *PositionRule // 解释用
-	BottomRule *PositionRule
+	Order      []OrderRule   `json:"order,omitempty"`   // 所有生效边，from 必须在 to 之前
+	Top        bool          `json:"top,omitempty"`     // 是否路由到第 1 层
+	Bottom     bool          `json:"bottom,omitempty"`  // 是否路由到第 3 层
+	TopRule    *PositionRule `json:"topRule,omitempty"` // 解释用
+	BottomRule *PositionRule `json:"bottomRule,omitempty"`
 }
 
 // Collector 缓存规则与模组元数据，生成合并后的约束。

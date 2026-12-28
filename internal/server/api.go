@@ -307,10 +307,41 @@ func (s *Server) handleMods(w http.ResponseWriter, r *http.Request) {
 	for _, id := range s.config.DisabledCommunityMods {
 		disabledCommunity[strings.ToLower(id)] = true
 	}
+	// 聚合每个模组涉及的规则：既包括该模组作为起点的边，也包括作为终点的边，
+	// 以及它自身的置顶/置底路由。
+	involved := map[string]*sort.ResolvedRules{}
+	for _, key := range allRuleKeys(effective) {
+		rr := effective[key]
+		if rr == nil {
+			continue
+		}
+		for _, edge := range rr.Order {
+			for _, involvedKey := range []string{edge.From, edge.To} {
+				agg := involved[involvedKey]
+				if agg == nil {
+					agg = &sort.ResolvedRules{}
+					involved[involvedKey] = agg
+				}
+				agg.Order = append(agg.Order, edge)
+			}
+		}
+	}
+	for key, rr := range effective {
+		if rr == nil || (!rr.Top && !rr.Bottom) {
+			continue
+		}
+		agg := involved[key]
+		if agg == nil {
+			agg = &sort.ResolvedRules{}
+			involved[key] = agg
+		}
+		agg.Top, agg.TopRule = rr.Top, rr.TopRule
+		agg.Bottom, agg.BottomRule = rr.Bottom, rr.BottomRule
+	}
 	views := make([]modView, 0, len(mods))
 	for _, m := range mods {
 		key := rimworld.NormalizeID(m.PackageID)
-		v := modView{Mod: m, Active: activeSet[key], Rules: effective[key], CommunityDisabled: disabledCommunity[key]}
+		v := modView{Mod: m, Active: activeSet[key], Rules: involved[key], CommunityDisabled: disabledCommunity[key]}
 		if community != nil && community.Rules[key] != nil {
 			v.CommunityRuleExists = true
 		}
@@ -1113,4 +1144,13 @@ func (s *Server) handleProfileCompare(w http.ResponseWriter, r *http.Request) {
 		"reordered": reordered,
 		"identical": len(onlyA) == 0 && len(onlyB) == 0 && len(reordered) == 0,
 	})
+}
+
+// allRuleKeys 返回 map 的所有键。
+func allRuleKeys(m map[string]*sort.ResolvedRules) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }
