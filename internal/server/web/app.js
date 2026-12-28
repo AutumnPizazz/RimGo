@@ -405,12 +405,13 @@ function renderDiagnosticsPage() {
       html += '<div class="muted">无</div>';
       continue;
     }
-    html += '<div class="list">' + groups[sev].map(d => `
+    html += '<div class="list">' + groups[sev].map((d, i) => `
       <div class="card ${diagBackground(d)}" data-jump="${esc((d.mods || [])[0] || '')}">
         <div><strong>${esc(d.message)}</strong> <span class="tag">${esc(d.code)}</span></div>
         ${(d.mods || []).length ? `<div class="meta">模组：${esc(d.mods.join(', '))}</div>` : ''}
         ${d.detail ? `<div class="note">${esc(d.detail)}</div>` : ''}
         ${d.source ? `<div class="note">来源：${esc(d.source)}</div>` : ''}
+        ${d.suggestion ? `<div class="form-row"><span class="note">建议：${esc(d.suggestion)}</span>${(d.suggestMods || []).length ? `<button class="small primary" data-quickfix="${esc(sev)}:${i}">${esc(d.suggestion)}</button>` : ''}</div>` : ''}
       </div>`).join('') + '</div>';
   }
   return html;
@@ -418,13 +419,31 @@ function renderDiagnosticsPage() {
 
 function bindDiagnosticsPage() {
   $$('[data-jump]').forEach(el => {
-    el.style.cursor = 'pointer';
-    el.onclick = () => {
+    el.onclick = (e) => {
+      if (e.target.closest('[data-quickfix]')) return;
       const id = el.dataset.jump;
       state.page = 'mods';
       state.filter = '';
       render();
       if (id) openDetail(id);
+    };
+  });
+  $$('[data-quickfix]').forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const [sev, idxStr] = btn.dataset.quickfix.split(':');
+      const groups = { error: [], warning: [], info: [] };
+      for (const d of state.diagnostics) (groups[d.severity] || groups.info).push(d);
+      const d = groups[sev][Number(idxStr)];
+      if (!d || !(d.suggestMods || []).length) return;
+      const mods = d.suggestMods.filter(id => !state.active.some(x => normId(x) === normId(id)));
+      if (!mods.length) return;
+      if (!confirm('将以下模组加入启用草稿：\n' + mods.join('\n') + '\n\n确认？')) return;
+      for (const id of mods) state.active.push(id);
+      setDirty(true);
+      state.page = 'mods';
+      render();
+      toast('已加入启用草稿，尚未保存', 'ok');
     };
   });
 }
@@ -755,6 +774,15 @@ function openDetail(id) {
         <div><span class="label">描述：</span><pre>${esc((m.description || '').slice(0, 1500))}</pre></div>
       </div>
     ` : `<div class="muted">启用列表里的这个 ID 找不到对应模组目录，会原样保留。</div>`}
+    <h3>生效规则与来源</h3>
+    ${m && m.rules && (m.rules.order || []).length ? (m.rules.order || []).map(r => `<div class="note">
+      ${esc(r.from)} 必须在 ${esc(r.to)} 之前 <span class="tag">${esc(r.source)}:${esc(r.kind)}</span>${r.force ? ' <span class="tag err">强制</span>' : ''}
+      ${r.comment ? '（' + esc(r.comment) + '）' : ''}
+      ${(r.shadowed || []).length ? '<div class="note">被覆盖来源：' + esc(r.shadowed.map(x => `${x.source}:${x.kind}${x.force ? '(强制)' : ''}`).join(', ')) + '</div>' : ''}
+    </div>`).join('') : '<div class="muted">没有涉及该模组的顺序规则。</div>'}
+    ${m && m.rules && m.rules.top ? `<div class="note">置顶路由：${esc(m.rules.topRule ? m.rules.topRule.source : '')}${m.rules.topRule && m.rules.topRule.comment ? '（' + esc(m.rules.topRule.comment) + '）' : ''}</div>` : ''}
+    ${m && m.rules && m.rules.bottom ? `<div class="note">置底路由：${esc(m.rules.bottomRule ? m.rules.bottomRule.source : '')}${m.rules.bottomRule && m.rules.bottomRule.comment ? '（' + esc(m.rules.bottomRule.comment) + '）' : ''}</div>` : ''}
+    ${m && m.communityRuleExists ? `<div class="form-row"><button id="toggleCommunityModBtn">${m.communityDisabled ? '启用该模组的社区规则' : '禁用该模组的社区规则'}</button></div>` : ''}
     <h3>用户规则</h3>
     <div class="note">当前规则：后置 ${esc(loadAfter.join(', ') || '无')}；前置 ${esc(loadBefore.join(', ') || '无')}；${rules.loadTop && rules.loadTop.value ? '置顶；' : ''}${rules.loadBottom && rules.loadBottom.value ? '置底；' : ''}</div>
     <div class="form-row">
@@ -792,6 +820,18 @@ function openDetail(id) {
   };
   $('#topRuleBtn').onclick = () => addUserRule({ [n]: { loadTop: { value: true, comment: '' } } });
   $('#bottomRuleBtn').onclick = () => addUserRule({ [n]: { loadBottom: { value: true, comment: '' } } });
+  const toggleCommunity = $('#toggleCommunityModBtn');
+  if (toggleCommunity) toggleCommunity.onclick = async () => {
+    try {
+      const cur = (state.state.communityRules && state.state.communityRules.disabledMods) ? state.state.communityRules.disabledMods.slice() : [];
+      const idx = cur.indexOf(n);
+      if (idx >= 0) cur.splice(idx, 1); else cur.push(n);
+      await api('/api/community-rules', { method: 'PUT', body: { disabledMods: cur } });
+      await loadAll();
+      openDetail(id);
+      render();
+    } catch (e) { showError(e); }
+  };
 }
 
 // ---------- 排序预览与保存 ----------

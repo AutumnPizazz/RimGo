@@ -293,13 +293,28 @@ func (s *Server) handleMods(w http.ResponseWriter, r *http.Request) {
 	for _, id := range s.activeMods {
 		activeSet[rimworld.NormalizeID(id)] = true
 	}
+	userRules, community, settings := s.rulesLocked()
+	col := &sort.Collector{Mods: mods, Active: s.activeMods, Community: community, User: userRules, Settings: settings}
+	effective := col.Collect()
 	type modView struct {
 		*rimworld.Mod
-		Active bool `json:"active"`
+		Active              bool                `json:"active"`
+		Rules               *sort.ResolvedRules `json:"rules,omitempty"`
+		CommunityDisabled   bool                `json:"communityDisabled"`
+		CommunityRuleExists bool                `json:"communityRuleExists"`
+	}
+	disabledCommunity := map[string]bool{}
+	for _, id := range s.config.DisabledCommunityMods {
+		disabledCommunity[strings.ToLower(id)] = true
 	}
 	views := make([]modView, 0, len(mods))
 	for _, m := range mods {
-		views = append(views, modView{Mod: m, Active: activeSet[rimworld.NormalizeID(m.PackageID)]})
+		key := rimworld.NormalizeID(m.PackageID)
+		v := modView{Mod: m, Active: activeSet[key], Rules: effective[key], CommunityDisabled: disabledCommunity[key]}
+		if community != nil && community.Rules[key] != nil {
+			v.CommunityRuleExists = true
+		}
+		views = append(views, v)
 	}
 	_ = resolved
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -366,7 +381,44 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	diags := s.diagnosticsForLocked(active)
-	writeJSON(w, http.StatusOK, map[string]any{"diagnostics": diags})
+	type diagView struct {
+		rimworld.Diagnostic
+		Suggestion  string   `json:"suggestion,omitempty"`
+		SuggestMods []string `json:"suggestMods,omitempty"`
+	}
+	views := make([]diagView, 0, len(diags))
+	for _, d := range diags {
+		v := diagView{Diagnostic: d}
+		switch d.Code {
+		case "missing_dependency":
+			v.Suggestion = "启用缺失的依赖模组"
+			for _, m := range d.Mods {
+				_ = m
+			}
+			// 从缺失的依赖 ID 中提取候选（Detail 中逗号分隔）
+			if d.Detail != "" {
+				for _, id := range strings.Split(d.Detail, ",") {
+					id = strings.TrimSpace(id)
+					if id != "" {
+						v.SuggestMods = append(v.SuggestMods, id)
+					}
+				}
+			}
+		case "incompatible":
+			v.Suggestion = "停用其中一个模组"
+			v.SuggestMods = append([]string(nil), d.Mods...)
+		case "load_order_violation", "unresolvable_order":
+			v.Suggestion = "应用推荐顺序"
+		case "missing_mod":
+			v.Suggestion = "查找并重新安装该模组，或从启用列表移除"
+		case "unparseable_mod":
+			v.Suggestion = "检查 About.xml 内容"
+		case "duplicate_package_id":
+			v.Suggestion = "停用多余的副本"
+		}
+		views = append(views, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"diagnostics": views})
 }
 
 func (s *Server) handleSort(w http.ResponseWriter, r *http.Request) {

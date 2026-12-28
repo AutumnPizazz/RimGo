@@ -208,6 +208,16 @@ func TestStateAndMods(t *testing.T) {
 	if len(mods) != 6 { // Core, Royalty + 3 local + 1 workshop
 		t.Errorf("mods count = %d", len(mods))
 	}
+	// 模组列表带生效规则字段
+	for _, raw := range mods {
+		m := raw.(map[string]any)
+		if m["packageId"] == "test.consumer" {
+			rules, ok := m["rules"].(map[string]any)
+			if !ok || len(rules["order"].([]any)) == 0 {
+				t.Errorf("consumer rules missing: %v", m["rules"])
+			}
+		}
+	}
 	// 诊断应报告 loadAfter 违反（consumer 加载在 harmony 后？实际 harmony 在前，consumer 在 harmony 后 —— 不违反）
 	// 依赖：consumer 依赖 dep，当前 consumer 在 dep 前，应报错
 	_, diagResp, _ := c.do("GET", "/api/diagnostics", nil, nil)
@@ -217,6 +227,9 @@ func TestStateAndMods(t *testing.T) {
 		dd := d.(map[string]any)
 		if dd["code"] == "load_order_violation" && dd["severity"] == "error" {
 			foundViolation = true
+			if dd["suggestion"] == "" {
+				t.Errorf("violation missing suggestion: %v", dd)
+			}
 		}
 	}
 	if !foundViolation {
