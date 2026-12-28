@@ -74,6 +74,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			"disabledMods": s.config.DisabledCommunityMods,
 		},
 		"ruleSourcePriority": s.config.RuleSourcePriority,
+		"notes":              s.probeNotesLocked(),
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -1203,4 +1204,11 @@ func allRuleKeys(m map[string]*sort.ResolvedRules) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func (s *Server) probeNotesLocked() []string {
+	if s.probe == nil {
+		return nil
+	}
+	return s.probe.Notes
 }

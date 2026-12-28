@@ -237,6 +237,7 @@ function renderModsPage() {
       <span class="muted">共 ${state.active.length} 个启用</span>
       <button id="rescanModsBtn">重新扫描</button>
     </div>
+    ${state.notes && state.notes.length ? `<details style="margin:8px 0"><summary>扫描提示（${state.notes.length}）</summary><div class="detail-body">${state.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</div></details>` : ''}
     <div class="list" id="activeList">${rows}</div>
     <div id="modDetail" class="panel hidden" style="margin-top:12px"></div>
   `;
@@ -694,6 +695,7 @@ function renderSettingsPage() {
         <button id="reprobeBtn">重新探测</button>
       </div>
       <div class="note">游戏版本：${esc(p.gameVersion || '未知')}；探测失败或路径不对时可手动填写。探测依据显示在每个路径下方。</div>
+      ${state.state && state.state.notes && state.state.notes.length ? `<details style="margin-top:8px"><summary>探测提示（${state.state.notes.length}）</summary><div class="detail-body">${state.state.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</div></details>` : ''}
     </div>
     <h2>社区规则</h2>
     <div class="panel">
