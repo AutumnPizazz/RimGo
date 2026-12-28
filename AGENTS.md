@@ -4,7 +4,7 @@
 
 项目名 RimGo，仓库名 `rimgo`，可执行文件 `rimgo`，应用数据目录 `rimgo`。
 
-RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前阶段是文档，代码尚未开始。设计文档在 `docs/`，先读 `docs/01-overview.md`、`docs/02-architecture.md` 再动手。
+RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前已完成 M1–M3 的核心实现（领域层、扫描、排序、存储、HTTP 服务与内嵌 WebUI），M4 跨平台打磨待做。设计文档在 `docs/`，先读 `docs/01-overview.md`、`docs/02-architecture.md`。
 
 ## 约定
 

@@ -2,7 +2,7 @@
 
 RimGo 是一个用 Go 编写的 RimWorld 1.7 模组管理器，提供本地 Web UI，通过系统默认浏览器访问。目标是帮助玩家管理模组启用列表和加载顺序，并安全地写入 RimWorld 的 `ModsConfig.xml`。
 
-当前状态：项目刚刚起步，只完成了文档，还没有代码。接口、规则和约束仍在评审中，见 `docs/`。
+当前状态：M1（只读内核）、M2（WebUI 最小闭环）和 M3（排序与方案）的核心代码已经落地并通过测试；Windows/macOS 实机与打包验证见路线图。
 
 许可证：[MITNC-1.0](LICENSE)（MIT + NO CLAUDE）。
 
@@ -15,3 +15,35 @@ RimGo 是一个用 Go 编写的 RimWorld 1.7 模组管理器，提供本地 Web 
 - [安全写入与备份](docs/05-safe-writes.md)：原子写、备份、游戏运行检测
 - [界面设计](docs/06-ui.md)：页面结构和第一版的交互
 - [路线图与决策记录](docs/07-roadmap.md)：里程碑、测试数据和已确定的决策
+
+## 构建与运行
+
+需要 Go 1.27 或更高版本（go.mod 按开发机版本声明为 `go 1.27.5`）。
+
+```bash
+go build -o rimgo ./cmd/rimgo
+./rimgo                      # 启动本地 WebUI，自动打开默认浏览器
+./rimgo -no-browser          # 只启动服务并打印地址
+./rimgo -addr 127.0.0.1:8080 # 固定端口
+./rimgo -data-dir ./data     # 覆盖应用数据目录
+./rimgo -version
+```
+
+默认监听 `127.0.0.1:0`（系统分配空闲端口），服务只监听环回地址。
+
+## 测试
+
+```bash
+go test ./...
+```
+
+测试覆盖领域层解析与写回、三平台路径探测夹具、模组扫描、排序与破环、安全写入与备份、方案导入导出、本地服务防护与接口。部分测试会读取开发机上的真实游戏目录与 `ModsConfig.xml`，目录不存在时自动跳过。
+
+## 代码结构
+
+- `cmd/rimgo`：入口，解析参数、启动 HTTP 服务、打开浏览器
+- `internal/rimworld`：领域层，XML 树、`About.xml` / `ModsConfig.xml` / `LoadFolders.xml`、旧式 packageId、静态诊断
+- `internal/scan`：三平台路径探测、模组发现与扫描缓存
+- `internal/sort`：规则合并、分层、拓扑排序、加权破环与顺序诊断
+- `internal/store`：应用配置、方案、备份、游戏进程检测与安全写入
+- `internal/server`：JSON API、本地服务防护与内嵌 WebUI
