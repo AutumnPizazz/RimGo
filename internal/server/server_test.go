@@ -776,10 +776,10 @@ func TestProfileWriteBackupReason(t *testing.T) {
 	s := newTestServer(t, f)
 	c := newClient(t, s)
 	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
-	_, p, _ := c.do("POST", "/api/profiles", map[string]any{"name": "要写入的方案", "activeMods": []string{"ludeon.rimworld", "ludeon.rimworld.royalty", "brrainz.harmony"}}, nil)
+	_, p, _ := c.do("POST", "/api/profiles", map[string]any{"name": "要写入的方案", "activeMods": []string{"brrainz.harmony", "ludeon.rimworld", "ludeon.rimworld.royalty"}}, nil)
 	id := p["id"].(string)
 
-	// 游戏运行中拒绝
+	// 游戏运行中拒绝（顺序无诊断错误，先触发进程检查）
 	s.Process = &store.ProcessDetector{ListProcesses: store.ListProcessNames("RimWorld")}
 	resp, data, _ := c.do("POST", "/api/profiles/"+id, map[string]any{"action": "write"}, nil)
 	if resp.StatusCode != 409 || data["code"] != "game_running" {
@@ -797,7 +797,7 @@ func TestProfileWriteBackupReason(t *testing.T) {
 	}
 	// state 的 activeMods 更新为方案内容
 	_, state, _ := c.do("GET", "/api/state", nil, nil)
-	if got := strings.Join(toStrings(state["activeMods"]), ","); got != "ludeon.rimworld,ludeon.rimworld.royalty,brrainz.harmony" {
+	if got := strings.Join(toStrings(state["activeMods"]), ","); got != "brrainz.harmony,ludeon.rimworld,ludeon.rimworld.royalty" {
 		t.Errorf("active after write = %s", got)
 	}
 	// 写入过程中 ModsConfig.xml 的 version 和 knownExpansions 保留
