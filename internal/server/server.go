@@ -153,7 +153,13 @@ func (s *Server) scanAndLoad() {
 		}
 		input.WorkshopDirs = append([]string(nil), s.probe.Chosen.WorkshopDirs...)
 	}
-	s.scanRes = scan.Scan(input)
+	cacheHit := false
+	if s.app.DataDir != "" {
+		s.scanRes, cacheHit = scan.ScanCached(input, s.app.ModsCacheFile())
+	} else {
+		s.scanRes = scan.Scan(input)
+	}
+	_ = cacheHit
 	s.reloadModsConfigLocked()
 }
 
