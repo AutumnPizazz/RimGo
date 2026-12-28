@@ -235,6 +235,7 @@ function renderModsPage() {
         <option value="STEAM_WORKSHOP" ${state.sourceFilter === 'STEAM_WORKSHOP' ? 'selected' : ''}>工坊</option>
       </select>
       <span class="muted">共 ${state.active.length} 个启用</span>
+      <button id="rescanModsBtn">重新扫描</button>
     </div>
     <div class="list" id="activeList">${rows}</div>
     <div id="modDetail" class="panel hidden" style="margin-top:12px"></div>
@@ -270,6 +271,8 @@ function renderActiveRow(id, idx) {
         <div class="meta">${meta}</div>
       </div>
       <div>${tags.join(' ')}</div>
+      <button class="small" data-action="up" data-id="${esc(id)}" title="上移">↑</button>
+      <button class="small" data-action="down" data-id="${esc(id)}" title="下移">↓</button>
       <button class="small" data-action="detail" data-id="${esc(id)}">详情</button>
       <button class="small danger" data-action="disable" data-id="${esc(id)}">停用</button>
     </div>
@@ -289,6 +292,15 @@ function bindModsPage() {
     render();
   };
   $('#saveBtn').onclick = saveActive;
+  const rescanBtn = $('#rescanModsBtn');
+  if (rescanBtn) rescanBtn.onclick = async () => {
+    try {
+      await api('/api/scan', { method: 'POST', body: {} });
+      await loadAll();
+      render();
+      toast('扫描完成', 'ok');
+    } catch (e) { showError(e); }
+  };
   $('#modsSearch').oninput = (e) => { state.filter = e.target.value; render(); };
   $('#sourceFilter').onchange = (e) => { state.sourceFilter = e.target.value; render(); };
 
@@ -337,6 +349,13 @@ function bindModsPage() {
         render();
       } else if (action === 'detail') {
         openDetail(id);
+      } else if (action === 'up' || action === 'down') {
+        const cur = state.active.indexOf(id);
+        const next = action === 'up' ? cur - 1 : cur + 1;
+        if (cur < 0 || next < 0 || next >= state.active.length) return;
+        [state.active[cur], state.active[next]] = [state.active[next], state.active[cur]];
+        setDirty(true);
+        render();
       }
     };
   });
