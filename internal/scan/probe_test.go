@@ -249,3 +249,94 @@ func TestProbeRealMachine(t *testing.T) {
 		t.Errorf("未探测到用户数据目录")
 	}
 }
+
+func TestProbeLinuxExtraSteamRootsAndFlatpak(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	// Flatpak Steam 根 + unity3d 配置目录
+	flatpakRoot := filepath.Join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam")
+	game := filepath.Join(flatpakRoot, "steamapps", "common", "RimWorld")
+	makeGameDir(t, game)
+	writeFile(t, filepath.Join(flatpakRoot, "steamapps", "libraryfolders.vdf"), `"libraryfolders"
+{
+	"0" { "path" "`+flatpakRoot+`" }
+}`)
+	flatpakUserData := filepath.Join(home, ".var", "app", "com.valvesoftware.Steam", "config", "unity3d", "Ludeon Studios", "RimWorld by Ludeon Studios")
+	writeFile(t, filepath.Join(flatpakUserData, "Config", "ModsConfig.xml"), `<ModsConfigData/>`)
+	// Snap 根也存在但没有游戏
+	snapRoot := filepath.Join(home, "snap", "steam", "common", ".local", "share", "Steam")
+	if err := os.MkdirAll(snapRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := &Env{Platform: PlatformLinux, Home: home, Getenv: func(key string) string {
+		if key == "XDG_DATA_HOME" {
+			return filepath.Join(root, "xdg")
+		}
+		return ""
+	}}
+	res := Probe(env)
+	if res.Chosen.GameDir != game {
+		t.Errorf("game dir = %q, want Flatpak 内游戏", res.Chosen.GameDir)
+	}
+	if res.Chosen.UserDataDir != flatpakUserData {
+		t.Errorf("user data = %q, want Flatpak 配置目录", res.Chosen.UserDataDir)
+	}
+	foundSnap := false
+	for _, r := range res.SteamRoots {
+		if r.Path == snapRoot {
+			foundSnap = true
+		}
+	}
+	if !foundSnap {
+		t.Errorf("snap root not probed: %+v", res.SteamRoots)
+	}
+}
+
+func TestProbeWindowsRegistryInstallPathVariants(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "Users", "u")
+	steamRoot := filepath.Join(root, "SteamInstall")
+	makeGameDir(t, filepath.Join(steamRoot, "steamapps", "common", "RimWorld"))
+	writeFile(t, filepath.Join(steamRoot, "steamapps", "libraryfolders.vdf"), `"libraryfolders"
+{
+	"0" { "path" "`+steamRoot+`" }
+}`)
+	// SteamPath 查不到，但 HKLM InstallPath 能查到
+	env := &Env{
+		Platform: PlatformWindows,
+		Home:     home,
+		Getenv:   func(string) string { return "" },
+		ReadRegistry: func(hive, key, value string) (string, bool) {
+			if hive == "HKLM" && strings.Contains(key, "WOW6432Node") && value == "InstallPath" {
+				return steamRoot, true
+			}
+			return "", false
+		},
+	}
+	res := Probe(env)
+	if res.Chosen.GameDir != filepath.Join(steamRoot, "steamapps", "common", "RimWorld") {
+		t.Errorf("game dir = %q", res.Chosen.GameDir)
+	}
+}
+
+func TestProbeLinuxXDGDataHome(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	xdg := filepath.Join(root, "xdg")
+	steam := filepath.Join(xdg, "Steam")
+	makeGameDir(t, filepath.Join(steam, "steamapps", "common", "RimWorld"))
+	writeFile(t, filepath.Join(steam, "steamapps", "libraryfolders.vdf"), `"libraryfolders"
+{
+	"0" { "path" "`+steam+`" }
+}`)
+	env := &Env{Platform: PlatformLinux, Home: home, Getenv: func(key string) string {
+		if key == "XDG_DATA_HOME" {
+			return xdg
+		}
+		return ""
+	}}
+	res := Probe(env)
+	if len(res.GameDirs) != 1 || filepath.Base(res.Chosen.GameDir) != "RimWorld" {
+		t.Errorf("game dirs = %+v", res.GameDirs)
+	}
+}

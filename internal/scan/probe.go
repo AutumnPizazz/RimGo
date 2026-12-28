@@ -170,15 +170,25 @@ func steamRootCandidates(env *Env) []Source {
 	home := env.Home
 	switch env.Platform {
 	case PlatformWindows:
+		if env.ReadRegistry != nil {
+			for _, key := range []string{`SOFTWARE\Valve\Steam`, `SOFTWARE\WOW6432Node\Valve\Steam`} {
+				for _, hive := range []string{"HKLM", "HKCU"} {
+					if p, ok := env.ReadRegistry(hive, key, "InstallPath"); ok && p != "" {
+						add(p, "注册表 "+hive+"\\"+key+"\\InstallPath")
+					}
+				}
+			}
+			if p, ok := env.ReadRegistry("HKCU", `Software\Valve\Steam`, "SteamPath"); ok && p != "" {
+				add(p, `注册表 HKCU\Software\Valve\Steam\SteamPath`)
+			}
+		}
 		for _, key := range []string{"ProgramFiles(x86)", "ProgramFiles"} {
 			if base := env.getenv(key); base != "" {
 				add(filepath.Join(base, "Steam"), "环境变量 "+key)
 			}
 		}
-		if env.ReadRegistry != nil {
-			if p, ok := env.ReadRegistry("HKCU", `Software\Valve\Steam`, "SteamPath"); ok && p != "" {
-				add(p, `注册表 HKCU\Software\Valve\Steam\SteamPath`)
-			}
+		if home != "" {
+			add(filepath.Join(home, "AppData", "Local", "Steam"), "Windows 用户目录 Steam")
 		}
 	case PlatformDarwin:
 		if home != "" {
@@ -188,9 +198,16 @@ func steamRootCandidates(env *Env) []Source {
 		if root := env.getenv("STEAM_ROOT"); root != "" {
 			add(root, "环境变量 STEAM_ROOT")
 		}
+		if xdg := env.getenv("XDG_DATA_HOME"); xdg != "" {
+			add(filepath.Join(xdg, "Steam"), "环境变量 XDG_DATA_HOME")
+		}
 		if home != "" {
 			add(filepath.Join(home, ".local", "share", "Steam"), "Linux 默认 Steam 目录")
 			add(filepath.Join(home, ".steam", "steam"), "Linux ~/.steam/steam")
+			add(filepath.Join(home, ".steam", "root"), "Linux ~/.steam/root")
+			add(filepath.Join(home, ".steam", "debian-installation"), "Linux ~/.steam/debian-installation")
+			add(filepath.Join(home, "snap", "steam", "common", ".local", "share", "Steam"), "Snap Steam 目录")
+			add(filepath.Join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"), "Flatpak Steam 目录")
 		}
 	}
 	return out
@@ -221,6 +238,7 @@ func userDataCandidates(env *Env, steamLibs []string) []Source {
 			out = append(out,
 				Source{Path: filepath.Join(home, ".config", "unity3d", "Ludeon Studios", "RimWorld by Ludeon Studios"), Detail: "Linux 默认 unity3d 配置目录"},
 				Source{Path: filepath.Join(home, ".config", "unity3d", "Ludeon Studios", "RimWorld"), Detail: "Linux 旧版 unity3d 配置目录"},
+				Source{Path: filepath.Join(home, ".var", "app", "com.valvesoftware.Steam", "config", "unity3d", "Ludeon Studios", "RimWorld by Ludeon Studios"), Detail: "Flatpak Steam unity3d 配置目录"},
 			)
 		}
 		for _, lib := range steamLibs {
