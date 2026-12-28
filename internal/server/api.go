@@ -76,6 +76,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"ruleSourcePriority": s.config.RuleSourcePriority,
 		"notes":              s.probeNotesLocked(),
 		"probe":              s.probeCandidatesLocked(),
+		"dataDir":            s.app.DataDir,
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

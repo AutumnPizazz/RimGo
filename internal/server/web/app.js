@@ -780,6 +780,8 @@ function renderSettingsPage() {
         ${fld('userDataDir', '用户数据目录', probe.userDataDirs)}
         <div class="label">工坊目录</div>
         <div>${workshopDirList}${(probe.workshopDirs || []).length > 1 ? `<div class="note">候选（${probe.workshopDirs.length}）：${probe.workshopDirs.map(c => esc(c.path)).join('；')}</div>` : ''}</div>
+        <div class="label">应用数据目录</div>
+        <div><span class="note">${esc(st.dataDir || '')}</span></div>
       </div>
       <div class="toolbar">
         ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
