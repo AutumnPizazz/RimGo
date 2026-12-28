@@ -624,10 +624,15 @@ func (s *Server) writeSaveError(w http.ResponseWriter, err error, out *store.Sav
 	case errors.Is(err, store.ErrGameRunning):
 		writeError(w, newAPIError(http.StatusConflict, "game_running", err.Error(), ""))
 	case errors.Is(err, store.ErrNeedConfirm):
-		code := "need_confirm"
+		reason := ""
+		var ce *store.ConfirmError
+		if errors.As(err, &ce) {
+			reason = string(ce.Reason)
+		}
 		detail := err.Error()
 		payload := map[string]any{
-			"code":    code,
+			"code":    "need_confirm",
+			"reason":  reason,
 			"message": "需要确认后才能继续",
 			"detail":  detail,
 		}

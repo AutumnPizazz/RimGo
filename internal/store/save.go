@@ -18,6 +18,29 @@ var (
 	ErrNeedConfirm = errors.New("需要用户确认后才能写入")
 )
 
+// ConfirmReason 是 ErrNeedConfirm 的具体原因，供接口层区分要确认什么。
+type ConfirmReason string
+
+const (
+	ConfirmProcessUncertain  ConfirmReason = "process_uncertain"  // 无法确认游戏是否运行
+	ConfirmOfficialMissing   ConfirmReason = "official_missing"   // 官方内容识别不全
+	ConfirmConfigMissing     ConfirmReason = "config_missing"     // ModsConfig.xml 不存在，需新建
+	ConfirmConfigUnparseable ConfirmReason = "config_unparseable" // 现有 ModsConfig.xml 无法解析
+)
+
+// ConfirmError 携带需要确认的具体原因。
+type ConfirmError struct {
+	Reason  ConfirmReason
+	Message string
+}
+
+func (e *ConfirmError) Error() string { return e.Message }
+func (e *ConfirmError) Unwrap() error { return ErrNeedConfirm }
+
+func needConfirm(reason ConfirmReason, msg string) error {
+	return &ConfirmError{Reason: reason, Message: msg}
+}
+
 // WriteMu 是进程内的写入互斥锁，同一时间只允许一个写入操作。
 var WriteMu sync.Mutex
 
@@ -85,19 +108,20 @@ func SaveModsConfig(req SaveRequest) (*SaveOutcome, error) {
 	if proc.Uncertain {
 		out.ProcessUncertain = true
 		if !req.ConfirmProcessUncertain {
-			return out, fmt.Errorf("%w: %s", ErrNeedConfirm, proc.Detail)
+			return out, needConfirm(ConfirmProcessUncertain, proc.Detail)
 		}
 	}
 
 	// 2. 官方内容校验
 	check := CheckOfficialContent(req.ModsConfigPath, req.Active, req.Mods)
 	out.OfficialCheck = check
-	if !check.OK && !req.ConfirmOfficial {
-		return out, fmt.Errorf("%w: %s", ErrNeedConfirm, check.Detail)
-	}
 	exists := fileExists(req.ModsConfigPath)
-	if !exists && !req.ConfirmOfficial {
-		return out, fmt.Errorf("%w: ModsConfig.xml 不存在，确认后将新建", ErrNeedConfirm)
+	if !exists {
+		if !req.ConfirmOfficial {
+			return out, needConfirm(ConfirmConfigMissing, "ModsConfig.xml 不存在，确认后将新建")
+		}
+	} else if !check.OK && !req.ConfirmOfficial {
+		return out, needConfirm(ConfirmOfficialMissing, check.Detail)
 	}
 
 	// 3. 读取并解析现有配置
@@ -106,7 +130,7 @@ func SaveModsConfig(req SaveRequest) (*SaveOutcome, error) {
 		current, err := rimworld.ReadModsConfig(req.ModsConfigPath)
 		if err != nil {
 			if !req.ConfirmOfficial {
-				return out, fmt.Errorf("%w: 现有 ModsConfig.xml 无法解析：%v", ErrNeedConfirm, err)
+				return out, needConfirm(ConfirmConfigUnparseable, "现有 ModsConfig.xml 无法解析："+err.Error())
 			}
 			// 用户确认仍然保存时，以当前文件内容为基底尽可能保留，无法解析则新建结构。
 			mc = rimworld.NewModsConfig(req.GameVersion, nil, nil)
@@ -299,7 +323,7 @@ func RestoreBackup(req SaveRequest, backupName string) (*SaveOutcome, error) {
 	if proc.Uncertain {
 		out.ProcessUncertain = true
 		if !req.ConfirmProcessUncertain {
-			return out, fmt.Errorf("%w: %s", ErrNeedConfirm, proc.Detail)
+			return out, needConfirm(ConfirmProcessUncertain, proc.Detail)
 		}
 	}
 	if fileExists(req.ModsConfigPath) {

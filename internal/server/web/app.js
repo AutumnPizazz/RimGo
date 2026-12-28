@@ -65,6 +65,49 @@ function toast(msg, kind = '') {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 4500);
 }
 
+// confirmDialog 显示一个模态确认框，默认焦点在“取消”，按 Esc 也等同取消。
+// 返回 Promise<boolean>。
+function confirmDialog(message, opts = {}) {
+  const confirmLabel = opts.confirmLabel || '继续';
+  const cancelLabel = opts.cancelLabel || '取消';
+  return new Promise(resolve => {
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    backdrop.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
+      <h3>${esc(opts.title || '请确认')}</h3>
+      <div class="confirm-message">${esc(message).replace(/\n/g, '<br>')}</div>
+      <div class="actions">
+        <button id="confirmCancel">${esc(cancelLabel)}</button>
+        ${opts.danger ? `<button id="confirmOk" class="danger">${esc(confirmLabel)}</button>` : `<button id="confirmOk" class="primary">${esc(confirmLabel)}</button>`}
+      </div>
+    </div>`;
+    document.body.appendChild(backdrop);
+    const okBtn = backdrop.querySelector('#confirmOk');
+    const cancelBtn = backdrop.querySelector('#confirmCancel');
+    const close = (value) => {
+      document.removeEventListener('keydown', onKey);
+      backdrop.remove();
+      resolve(value);
+    };
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); close(false); }
+    };
+    document.addEventListener('keydown', onKey);
+    cancelBtn.onclick = () => close(false);
+    okBtn.onclick = () => close(true);
+    backdrop.onclick = (ev) => { if (ev.target === backdrop) close(false); };
+    // 默认焦点放在取消上，避免误按回车直接写入。
+    cancelBtn.focus();
+  });
+}
+
+let modalSeq = 0;
+async function confirmOrCancel(message, opts = {}) {
+  const seq = ++modalSeq;
+  const result = await confirmDialog(message, opts);
+  return seq === modalSeq ? result : false;
+}
+
 function modId(m) { return (m.packageId || '').toLowerCase(); }
 function normId(s) { return String(s || '').trim().toLowerCase().replace(/_steam$/, ''); }
 
@@ -482,7 +525,7 @@ function bindDiagnosticsPage() {
     };
   });
   $$('[data-quickfix]').forEach(btn => {
-    btn.onclick = (e) => {
+    btn.onclick = async (e) => {
       e.stopPropagation();
       const [sev, idxStr] = btn.dataset.quickfix.split(':');
       const groups = { error: [], warning: [], info: [] };
@@ -491,7 +534,8 @@ function bindDiagnosticsPage() {
       if (!d || !(d.suggestMods || []).length) return;
       const mods = d.suggestMods.filter(id => !state.active.some(x => normId(x) === normId(id)));
       if (!mods.length) return;
-      if (!confirm('将以下模组加入启用草稿：\n' + mods.join('\n') + '\n\n确认？')) return;
+      const okQuick = await confirmOrCancel('将以下模组加入启用草稿：\n' + mods.join('\n'), { title: '启用缺失依赖', confirmLabel: '加入草稿' });
+      if (!okQuick) return;
       for (const id of mods) state.active.push(id);
       setDirty(true);
       state.page = 'mods';
@@ -610,7 +654,8 @@ function bindProfilesPage() {
   };
   $$('[data-profile-del]').forEach(btn => {
     btn.onclick = async () => {
-      if (!confirm('删除这个方案？')) return;
+      const okDel = await confirmOrCancel('删除这个方案？删除后无法恢复。', { title: '删除方案', confirmLabel: '删除', danger: true });
+      if (!okDel) return;
       try {
         await api('/api/profiles/' + btn.dataset.profileDel, { method: 'DELETE' });
         await loadAll(); render();
@@ -642,18 +687,28 @@ function bindBackupsPage() {
   $$('[data-backup-restore]').forEach(btn => {
     btn.onclick = async () => {
       const name = btn.dataset.backupRestore;
-      if (!confirm('恢复备份 ' + name + '？当前 ModsConfig.xml 会先自动备份。')) return;
-      try {
-        await api('/api/backups/' + encodeURIComponent(name) + '/restore', { method: 'POST', body: {} });
-        setDirty(false);
-        await loadAll(); render();
-        toast('已恢复备份', 'ok');
-      } catch (e) { handleSaveError(e, () => api('/api/backups/' + encodeURIComponent(name) + '/restore', { method: 'POST', body: { confirmProcessUncertain: true } }).then(async () => { setDirty(false); await loadAll(); render(); toast('已恢复备份', 'ok'); })); }
+      const ok = await confirmOrCancel('恢复备份 ' + name + '？\n整个 ModsConfig.xml 会被替换为备份内容，当前文件会先自动备份。', { title: '恢复备份', confirmLabel: '恢复', danger: true });
+      if (!ok) return;
+      const confirmState = {};
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          await api('/api/backups/' + encodeURIComponent(name) + '/restore', { method: 'POST', body: confirmState });
+          setDirty(false);
+          await loadAll(); render();
+          toast('已恢复备份', 'ok');
+          return;
+        } catch (e) {
+          const next = await handleSaveError(e, true);
+          if (next) { Object.assign(confirmState, next); continue; }
+          return;
+        }
+      }
     };
   });
   $$('[data-backup-del]').forEach(btn => {
     btn.onclick = async () => {
-      if (!confirm('删除备份 ' + btn.dataset.backupDel + '？')) return;
+      const okDel = await confirmOrCancel('删除备份 ' + btn.dataset.backupDel + '？删除后无法恢复。', { title: '删除备份', confirmLabel: '删除', danger: true });
+      if (!okDel) return;
       try {
         await api('/api/backups/' + encodeURIComponent(btn.dataset.backupDel), { method: 'DELETE' });
         await loadAll(); render();
@@ -978,47 +1033,82 @@ function openSortPreview(res) {
 }
 
 async function saveActive() {
-  try {
-    const resp = await api('/api/save', { method: 'POST', body: { activeMods: state.active } });
-    setDirty(false);
-    await loadAll();
-    state.savedActive = (state.state.activeMods || resp.activeMods || state.active).slice();
-    state.active = state.savedActive.slice();
-    render();
-    toast('已保存 ModsConfig.xml' + (resp.backup ? '，备份：' + resp.backup.name : ''), 'ok');
-  } catch (e) {
-    handleSaveError(e, () => doSave({ confirmOfficial: true, confirmProcessUncertain: true, confirmCreate: true }));
-  }
-}
-
-async function doSave(extra) {
-  try {
-    const resp = await api('/api/save', { method: 'POST', body: Object.assign({ activeMods: state.active }, extra) });
-    setDirty(false);
-    await loadAll();
-    state.savedActive = (state.state.activeMods || resp.activeMods || state.active).slice();
-    state.active = state.savedActive.slice();
-    render();
-    toast('已保存 ModsConfig.xml' + (resp.backup ? '，备份：' + resp.backup.name : ''), 'ok');
-  } catch (e) {
-    showError(e);
-  }
-}
-
-function handleSaveError(e, retry) {
-  if (e && e.code === 'need_confirm') {
-    let msg = e.detail || e.message || '需要确认后才能继续';
-    if (e.officialCheck && e.officialCheck.detail) msg += '\n' + e.officialCheck.detail;
-    if (confirm(msg + '\n\n仍然保存吗？')) {
-      if (typeof retry === 'function') retry();
+  // confirmState 累积用户已经确认过的项目；后端每次只返回当前阻塞的原因。
+  const confirmState = {};
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const resp = await api('/api/save', { method: 'POST', body: Object.assign({ activeMods: state.active }, confirmState) });
+      setDirty(false);
+      await loadAll();
+      state.savedActive = (state.state.activeMods || resp.activeMods || state.active).slice();
+      state.active = state.savedActive.slice();
+      render();
+      toast('已保存 ModsConfig.xml' + (resp.backup ? '，备份：' + resp.backup.name : ''), 'ok');
+      return;
+    } catch (e) {
+      const outcome = await handleSaveError(e, true);
+      if (outcome === 'done') continue;
+      if (outcome && typeof outcome === 'object') {
+        Object.assign(confirmState, outcome);
+        continue;
+      }
+      return;
     }
-    return;
   }
-  if (e && e.code === 'game_running') {
+  showError({ message: '保存需要多步确认，已中止' });
+}
+
+// handleSaveError 处理保存/恢复失败。isSave 为 true 时返回要补充到下一次请求的确认字段；
+// 否则按普通错误提示（用于恢复备份等只有进程不确定需要确认的路径）。
+async function handleSaveError(e, isSave) {
+  if (!e || e.code !== 'need_confirm') {
     showError(e);
-    return;
+    return null;
   }
-  showError(e);
+  const reason = e.reason || '';
+  let title = '需要确认';
+  let message = e.detail || e.message || '';
+  if (e.officialCheck && e.officialCheck.detail && message.indexOf(e.officialCheck.detail) < 0) {
+    message += '\n' + e.officialCheck.detail;
+  }
+  let confirmLabel = '仍然保存';
+  let extra = {};
+  let next = {};
+  if (reason === 'game_running') {
+    showError(e);
+    return null;
+  }
+  if (reason === 'config_missing' || (e.officialCheck && e.officialCheck.configMissing)) {
+    title = 'ModsConfig.xml 不存在';
+    message = '当前的游戏数据目录里没有 ModsConfig.xml。\n确认后会新建一份：version 取游戏版本，knownExpansions 取探测到的官方 DLC，activeMods 取当前列表。\n\n确认新建吗？';
+    confirmLabel = '新建并保存';
+    next = { confirmOfficial: true };
+  } else if (reason === 'config_unparseable') {
+    title = 'ModsConfig.xml 无法解析';
+    message = '现有 ModsConfig.xml 无法解析，无法保留其中的 version、knownExpansions 等节点。\n确认后会新建一份配置。\n\n' + (e.detail || '');
+    confirmLabel = '仍然保存';
+    next = { confirmOfficial: true };
+  } else if (reason === 'official_missing') {
+    title = '官方内容识别不全';
+    message = '保存前校验发现配置的游戏 Data/ 下官方内容识别不全。\n当前列表里已启用的官方模块不会被自动补回，本地或工坊里的同 packageId 模组也不能替代官方内容。\n\n' + (e.officialCheck && e.officialCheck.detail ? e.officialCheck.detail : (e.detail || ''));
+    confirmLabel = '仍然保存';
+    next = { confirmOfficial: true };
+  } else if (reason === 'process_uncertain') {
+    title = '无法确认游戏是否在运行';
+    message = '检测游戏进程失败，无法确认 RimWorld 是否正在运行。\n游戏退出时会用内存里的列表覆盖 ModsConfig.xml。\n\n' + (e.detail || '') + '\n\n仍然保存吗？';
+    confirmLabel = '仍然保存';
+    next = { confirmProcessUncertain: true };
+  } else {
+    title = '需要确认';
+    message += '\n\n仍然保存吗？';
+    next = { confirmOfficial: true, confirmProcessUncertain: true };
+  }
+  const ok = await confirmOrCancel(message, { title, confirmLabel, danger: true });
+  if (!ok) return null;
+  if (isSave) return next;
+  // 非保存路径（如恢复备份）：直接重试一次
+  if (extra && Object.keys(extra).length) return extra;
+  return next;
 }
 
 function showError(e) {
@@ -1037,7 +1127,8 @@ async function init() {
     };
   });
   $('#quitBtn').onclick = async () => {
-    if (!confirm('退出 RimGo？')) return;
+    const okQuit = await confirmOrCancel('退出 RimGo？正在运行的服务会停止，未保存的草稿会丢失。', { title: '退出程序', confirmLabel: '退出', danger: true });
+    if (!okQuit) return;
     try { await api('/api/quit', { method: 'POST', body: {} }); } catch (e) {}
     document.body.innerHTML = '<div style="padding:40px;text-align:center">RimGo 已退出，可以关闭此页面。</div>';
   };

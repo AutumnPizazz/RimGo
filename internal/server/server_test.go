@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"rimgo/internal/rimworld"
 	"rimgo/internal/scan"
 	"rimgo/internal/store"
 )
@@ -704,5 +705,68 @@ func TestStateIncludesProbeCandidates(t *testing.T) {
 	// 手动输入一个不存在的路径作为候选，验证候选列表会包含多个用户数据目录时展示
 	if _, ok := probe["userDataDirs"].([]any); !ok {
 		t.Errorf("userDataDirs missing: %v", probe)
+	}
+}
+
+func TestSaveConfirmReasons(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+
+	// 1. 进程检测失败 → reason=process_uncertain
+	s.Process = &store.ProcessDetector{ListProcesses: func() ([]store.ProcessInfo, error) { return nil, os.ErrPermission }}
+	resp, data, _ := c.do("POST", "/api/save", map[string]any{"activeMods": []string{"ludeon.rimworld"}}, nil)
+	if resp.StatusCode != 409 || data["code"] != "need_confirm" || data["reason"] != "process_uncertain" {
+		t.Fatalf("process uncertain: %d %v", resp.StatusCode, data)
+	}
+	if data["processUncertain"] != true {
+		t.Errorf("processUncertain flag missing: %v", data)
+	}
+	// 确认后可以继续
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{"activeMods": []string{"ludeon.rimworld"}, "confirmProcessUncertain": true}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("confirmed uncertain save: %d %v", resp.StatusCode, data)
+	}
+	s.Process = &store.ProcessDetector{ListProcesses: store.ListProcessNames("bash")}
+
+	// 2. 官方内容缺失 → reason=official_missing
+	s.scanRes.Mods = []*rimworld.Mod{{PackageID: "ludeon.rimworld", Source: rimworld.SourceLocal}}
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{"activeMods": []string{"ludeon.rimworld"}}, nil)
+	if resp.StatusCode != 409 || data["reason"] != "official_missing" {
+		t.Fatalf("official missing: %d %v", resp.StatusCode, data)
+	}
+	oc, _ := data["officialCheck"].(map[string]any)
+	if oc == nil || len(oc["missing"].([]any)) == 0 {
+		t.Errorf("officialCheck missing: %v", data)
+	}
+	// 3. ModsConfig.xml 不存在 → reason=config_missing
+	f2 := newFixture(t)
+	os.Remove(store.ModsConfigPath(f2.userData))
+	s2 := newTestServer(t, f2)
+	c2 := newClient(t, s2)
+	c2.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	resp, data, _ = c2.do("POST", "/api/save", map[string]any{"activeMods": []string{"ludeon.rimworld", "ludeon.rimworld.royalty"}}, nil)
+	if resp.StatusCode != 409 || data["reason"] != "config_missing" {
+		t.Fatalf("config missing: %d %v", resp.StatusCode, data)
+	}
+	oc2, _ := data["officialCheck"].(map[string]any)
+	if oc2 == nil || oc2["configMissing"] != true {
+		t.Errorf("configMissing flag missing: %v", data)
+	}
+	// 4. 现有配置损坏 → reason=config_unparseable
+	f3 := newFixture(t)
+	writeFile(t, store.ModsConfigPath(f3.userData), `<ModsConfigData><broken`)
+	s3 := newTestServer(t, f3)
+	c3 := newClient(t, s3)
+	c3.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	resp, data, _ = c3.do("POST", "/api/save", map[string]any{"activeMods": []string{"ludeon.rimworld"}}, nil)
+	if resp.StatusCode != 409 || data["reason"] != "config_unparseable" {
+		t.Fatalf("config unparseable: %d %v", resp.StatusCode, data)
+	}
+	// 确认后以新配置保存
+	resp, data, _ = c3.do("POST", "/api/save", map[string]any{"activeMods": []string{"ludeon.rimworld"}, "confirmOfficial": true}, nil)
+	if resp.StatusCode != 200 || data["saved"] != true {
+		t.Fatalf("confirmed unparseable save: %d %v", resp.StatusCode, data)
 	}
 }
