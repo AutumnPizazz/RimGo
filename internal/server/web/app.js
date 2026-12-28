@@ -445,6 +445,7 @@ function renderProfilesPage() {
   return `
     <h1>方案</h1>
     <div class="muted">保存、切换、复制和对比多套启用列表。方案不等于游戏当前生效的 ModsConfig.xml。</div>
+    ${state.state && !state.state.firstRunDone ? '<div class="unsaved">首次启动的路径设置尚未确认，确认前不能保存方案。</div>' : ''}
     <div class="toolbar">
       <button id="newProfileBtn" class="primary">保存当前列表为方案</button>
       <label class="tag" style="cursor:pointer">导入方案<input type="file" id="importFile" accept=".json,.xml,.rml,.rws" class="hidden"></label>
@@ -580,8 +581,10 @@ function renderSettingsPage() {
   const workshopDirList = (p.workshopDirs || []).map(d => `<div class="note">${esc(d)}</div>`).join('') || '<span class="muted">未探测到工坊目录</span>';
   const c = state.community || {};
   const priority = (st.ruleSourcePriority || ['user','native','community']).join(' > ');
+  const firstRun = !st.firstRunDone;
   return `
     <h1>设置</h1>
+    ${firstRun ? `<div class="unsaved">首次启动：请确认自动探测到的路径设置。确认前不能保存配置方案。</div>` : ''}
     <h2>路径</h2>
     <div class="panel">
       <div class="kv">
@@ -592,10 +595,11 @@ function renderSettingsPage() {
         <div>${workshopDirList}</div>
       </div>
       <div class="toolbar">
+        ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
         <button id="savePathsBtn" class="primary">保存路径</button>
         <button id="reprobeBtn">重新探测</button>
       </div>
-      <div class="note">游戏版本：${esc(p.gameVersion || '未知')}；探测失败或路径不对时可手动填写。</div>
+      <div class="note">游戏版本：${esc(p.gameVersion || '未知')}；探测失败或路径不对时可手动填写。探测依据显示在每个路径下方。</div>
     </div>
     <h2>社区规则</h2>
     <div class="panel">
@@ -607,6 +611,20 @@ function renderSettingsPage() {
         · 规则来源优先级：${esc(priority)}
       </div>
       <div class="toolbar"><button id="updateCommunityBtn">手动更新社区规则</button></div>
+    </div>
+    <h2>规则来源优先级</h2>
+    <div class="panel">
+      <div class="note">同一对模组的同一类关系由多个来源定义时，强制规则覆盖非强制规则；同为强制或同为非强制时按来源优先级取高者。</div>
+      <div class="form-row">
+        <label>优先级（高 → 低）</label>
+        <select id="prioritySelect">
+          <option value="user,native,community" ${priority === 'user > native > community' ? 'selected' : ''}>用户 > 原生 > 社区（默认）</option>
+          <option value="native,user,community" ${priority === 'native > user > community' ? 'selected' : ''}>原生 > 用户 > 社区</option>
+          <option value="user,community,native" ${priority === 'user > community > native' ? 'selected' : ''}>用户 > 社区 > 原生</option>
+          <option value="community,user,native" ${priority === 'community > user > native' ? 'selected' : ''}>社区 > 用户 > 原生</option>
+        </select>
+      </div>
+      <div class="note">提示：优先级影响破环时放弃哪条边，以及同强度规则的覆盖关系。</div>
     </div>
     <h2>界面</h2>
     <div class="panel">
@@ -622,6 +640,25 @@ function renderSettingsPage() {
 }
 
 function bindSettingsPage() {
+  const confirmBtn = $('#confirmFirstRunBtn');
+  if (confirmBtn) confirmBtn.onclick = async () => {
+    const paths = {
+      gameDir: $('#path_gameDir').value.trim(),
+      localModsDir: $('#path_localModsDir').value.trim(),
+      userDataDir: $('#path_userDataDir').value.trim(),
+    };
+    try {
+      await api('/api/config/update', { method: 'POST', body: { paths, firstRunDone: true } });
+      await loadAll(); render(); toast('首次设置已完成', 'ok');
+    } catch (e) { showError(e); }
+  };
+  const prioritySelect = $('#prioritySelect');
+  if (prioritySelect) prioritySelect.onchange = async (e) => {
+    try {
+      await api('/api/config/update', { method: 'POST', body: { ruleSourcePriority: e.target.value.split(',') } });
+      await loadAll(); toast('规则来源优先级已更新', 'ok');
+    } catch (err) { showError(err); }
+  };
   $('#savePathsBtn').onclick = async () => {
     const paths = {
       gameDir: $('#path_gameDir').value.trim(),

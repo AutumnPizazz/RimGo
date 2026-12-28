@@ -289,6 +289,13 @@ func TestProfilesAndImport(t *testing.T) {
 	s := newTestServer(t, f)
 	c := newClient(t, s)
 
+	// 首次设置未确认前不允许保存方案
+	resp0, data0, _ := c.do("POST", "/api/profiles", map[string]any{"name": "方案一"}, nil)
+	if resp0.StatusCode != 409 || data0["code"] != "first_run_not_confirmed" {
+		t.Fatalf("first run guard: %d %v", resp0.StatusCode, data0)
+	}
+	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+
 	resp, prof, _ := c.do("POST", "/api/profiles", map[string]any{"name": "方案一"}, nil)
 	if resp.StatusCode != 200 || prof["id"] == "" {
 		t.Fatalf("create profile: %d %v", resp.StatusCode, prof)

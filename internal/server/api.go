@@ -114,8 +114,11 @@ func (s *Server) mergeProbeResultsLocked() {
 	}
 	if !cfg.ManualPaths["gameDir"] && s.probe.Chosen.GameDir != "" {
 		cfg.Paths.GameDir = s.probe.Chosen.GameDir
-		if len(s.probe.GameDirs) > 0 {
-			setSource("gameDir", s.probe.Chosen.GameDir, s.probe.GameDirs[0].Detail)
+		for _, g := range s.probe.GameDirs {
+			if g.Path == s.probe.Chosen.GameDir {
+				setSource("gameDir", g.Path, g.Detail)
+				break
+			}
 		}
 	}
 	if !cfg.ManualPaths["localModsDir"] && s.probe.Chosen.LocalModsDir != "" {
@@ -136,6 +139,9 @@ func (s *Server) mergeProbeResultsLocked() {
 	}
 	if !cfg.ManualPaths["workshopDirs"] {
 		cfg.WorkshopDirs = append([]string(nil), s.probe.Chosen.WorkshopDirs...)
+		if len(s.probe.WorkshopDirs) > 0 && cfg.PathSources != nil {
+			cfg.PathSources["workshopDirs"] = s.probe.WorkshopDirs[0].Detail
+		}
 	}
 }
 
@@ -545,6 +551,13 @@ func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.RLock()
+		firstRunDone := s.config.FirstRunDone
+		s.mu.RUnlock()
+		if !firstRunDone {
+			writeError(w, newAPIError(http.StatusConflict, "first_run_not_confirmed", "请先在设置页确认首次启动的路径设置，再保存方案", ""))
+			return
+		}
+		s.mu.RLock()
 		if p.Version == "" {
 			p.Version = s.configVersionLocked()
 		}
@@ -699,6 +712,13 @@ func (s *Server) handleProfileImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var saved *store.Profile
+	s.mu.RLock()
+	firstRunDone := s.config.FirstRunDone
+	s.mu.RUnlock()
+	if (req.Save || req.Name != "") && !firstRunDone {
+		writeError(w, newAPIError(http.StatusConflict, "first_run_not_confirmed", "请先在设置页确认首次启动的路径设置，再保存方案", ""))
+		return
+	}
 	if req.Save || req.Name != "" {
 		p := &store.Profile{
 			Name:            req.Name,
