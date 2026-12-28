@@ -71,7 +71,12 @@ func TestDiagnoseStatic(t *testing.T) {
 		}),
 		mkMod("dup.mod", SourceLocal, nil),
 		mkMod("dup.mod", SourceSteamWorkshop, nil),
-		mkMod("", SourceLocal, func(m *Mod) { m.Unparseable = true; m.Name = "Broken"; m.UnparseableCause = "bad xml"; m.AboutPath = "/x/About.xml" }),
+		mkMod("", SourceLocal, func(m *Mod) {
+			m.Unparseable = true
+			m.Name = "Broken"
+			m.UnparseableCause = "bad xml"
+			m.AboutPath = "/x/About.xml"
+		}),
 	}
 	active := []string{"a.base", "a.dep", "a.alt", "a.noversion", "a.old", "a.legacy", "missing.id"}
 	diags := DiagnoseStatic(active, mods)
