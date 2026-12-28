@@ -111,19 +111,20 @@ func TestDiagnoseStatic(t *testing.T) {
 		t.Errorf("legacy_package_id = %+v", d)
 	}
 	SortDiagnostics(diags)
-	// 错误在前
-	seenInfo := false
-	for _, d := range diags {
-		if d.Severity != SeverityError && !seenInfo {
-			seenInfo = true
-		}
-		if d.Severity == SeverityError && seenInfo {
-			// 只要不是乱序即可
+	// 错误在前，提示在后
+	rank := map[Severity]int{SeverityError: 0, SeverityWarning: 1, SeverityInfo: 2}
+	for i := 1; i < len(diags); i++ {
+		if rank[diags[i-1].Severity] > rank[diags[i].Severity] {
+			t.Errorf("severity order broken at %d: %+v before %+v", i, diags[i-1], diags[i])
 		}
 	}
-	if diags[0].Severity != SeverityError && findDiag(diags, "missing_dependency") != nil {
-		t.Logf("first diag: %+v", diags[0])
+	// 同级按 Code 稳定排序
+	for i := 1; i < len(diags); i++ {
+		if diags[i-1].Severity == diags[i].Severity && diags[i-1].Code > diags[i].Code {
+			t.Errorf("code order broken at %d: %s before %s", i, diags[i-1].Code, diags[i].Code)
+		}
 	}
+
 }
 
 func TestDiagnoseDependencyAlternatives(t *testing.T) {
