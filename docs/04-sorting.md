@@ -10,7 +10,7 @@
 | 用户规则 | 用户在界面里为某模组设置的“必须在某模组前/后”或“置顶/置底” | 优先级高于社区软约束，低于硬约束 |
 | 软约束 | `loadAfter` / `loadBefore`、社区规则的普通前后关系、`loadTop` / `loadBottom` 的分层路由 | 尽量满足，违反时在诊断中提示 |
 
-只处理 RimWorld 1.7：`modDependenciesByVersion`、`loadAfterByVersion` 等按版本生效的字段只取 `<v1.7>` 块，其他版本块忽略。`supportedVersions` 不包含 1.7 的模组在诊断里标记为不支持，但仍然参与排序。
+只处理 RimWorld 1.7：`modDependenciesByVersion`、`loadAfterByVersion` 等按版本生效的字段在命中 `<v1.7>` 时非追加式替换基础块，空块等同清空；`forceLoadAfter` / `forceLoadBefore` 始终叠加，不受版本块影响。`supportedVersions` 不含 1.7 的模组在诊断里标记为不支持，但仍然参与排序。
 
 规则来源合并规则借鉴 RimCrow：同一对模组的同一类关系由不同来源同时定义时，强制规则覆盖非强制规则；同为强制或同为非强制时，按来源优先级（用户、原生、社区）取高者，被覆盖的来源保留下来用于解释冲突。第一版不做 RimCrow 的“动态规则”。
 
@@ -18,8 +18,8 @@
 
 排序前先把启用列表分成四层，每层内部单独排序再按层拼接，分层规则参考 RimSort 文档、RimCrow 的权重模型和社区规则库的用法：
 
-- **第 0 层**：Harmony、Prepatcher 排最前；`Ludeon.RimWorld` 紧随其后；然后按 Royalty → Ideology → Biotech → Anomaly → Odyssey 排 DLC（与本体 `Data/` 下各 DLC 的 `About.xml` 里 `forceLoadBefore` 一致）；递归依赖这些模组的模组也归入本层。
-- **第 1 层**：带 `loadTop` 标记的模组（例如社区规则里被标为 Tier-1 的 `imranfish.xmlextensions`）、包名含 `framework` / `.lib` / `library` 的框架模组（RimCrow 的模糊判定）及其递归依赖。
+- **第 0 层**：内置的固定名单，取自 RimSort 的 `KNOWN_TIER_ZERO_MODS`：`zetrith.prepatcher`、`brrainz.harmony`、`brrainz.visualexceptions`、`ludeon.rimworld`、`ludeon.rimworld.royalty`、`ludeon.rimworld.ideology`、`ludeon.rimworld.biotech`、`ludeon.rimworld.anomaly`、`ludeon.rimworld.odyssey`，以及递归依赖这些模组的模组。层内顺序由本体 `Data/` 下各 DLC 的 `forceLoadBefore` 等硬约束决定：Harmony 与 Prepatcher 最前，`Ludeon.RimWorld` 紧随其后，DLC 按 Royalty → Ideology → Biotech → Anomaly → Odyssey 排列。
+- **第 1 层**：内置的 `KNOWN_TIER_ONE_MODS`（`adaptive.storage.framework`、`aoba.framework`、`aoba.exosuit.framework`、`ebsg.framework`、`imranfish.xmlextensions`、`thesepeople.ritualattachableoutcomes`、`ohno.asf.ab.local`、`oskarpotocki.vanillafactionsexpanded.core`、`owlchemist.cherrypicker`、`redmattis.betterprerequisites`、`smashphil.vehicleframework`、`unlimitedhugs.hugslib`、`vanillaexpanded.backgrounds`）、带 `loadTop` 标记的模组、包名含 `framework` / `.lib` / `library` 的框架模组（RimCrow 的模糊判定）及其递归依赖。
 - **第 2 层**：其余模组。
 - **第 3 层**：带 `loadBottom` 标记的模组及其递归依赖。
 
@@ -40,9 +40,10 @@
 
 出现环或无法满足的硬约束时，不静默丢弃约束，也不删除模组：
 
-1. 找出环上的模组和涉及的约束，写进诊断结果，包含来源（哪个模组的哪个字段）和尝试满足过的方向。
-2. 按“软约束 → 用户规则 → 依赖 → 强制顺序”的顺序尝试放宽，直到图无环。被放宽的规则在结果里标为“未满足”，用户能看到。
-3. 用户决定保留哪一项；界面提供“查看冲突”入口，而不是弹错误框直接中止。
+1. 每条约束边按来源优先级赋权：`(10 - 优先级序号) * 1000`，默认来源优先级为用户（0）、原生（1）、社区（2）；强制规则（依赖、`forceLoad*`）再加 `1,000,000`。
+2. 反复寻找环，删除环上权重最小的边，权重相同按包名稳定决定，直到图无环。权重越低越先被放弃，顺序大致是社区规则 → 原生 `loadAfter`/`loadBefore` → 用户规则 → 依赖与 `forceLoad*`。
+3. 每次破环把完整环路径、涉及的模组、肇事规则和来源写进诊断；被放弃的边在结果里标为“未满足”，用户能看到。
+4. 用户决定保留哪一项；界面提供“查看冲突”入口，而不是弹错误框直接中止。
 
 依赖缺失、依赖未启用与顺序冲突分开报告：前者是数据问题，后者是顺序问题。
 
@@ -52,7 +53,9 @@
 
 - `missing_dependency`：启用的模组依赖某个未安装或未启用的 packageId；给出缺失项；`alternativePackageIds` 列出的替代 ID 满足一项即算满足。
 - `duplicate_package_id`：多个已扫描模组使用同一 packageId（忽略大小写）。
-- `unsupported_version`：`supportedVersions` 不包含 `1.7`。
+- `unsupported_version`：`supportedVersions` 存在但不包含 `1.7`；只声明 1.6 及以上版本时按软警告处理。
+- `unknown_version`：`supportedVersions` 缺失，版本是否兼容未知，仅作提示。
+- `legacy_package_id`：模组没有 `packageId`，使用了旧式 ID 算法生成的 ID，仅作提示。
 - `incompatible`：两个启用的模组互相声明不兼容。
 - `load_order_violation`：当前启用的顺序违反某个约束，按约束级别区分警告和错误。
 - `unresolvable_order`：硬约束冲突，列出涉及的约束。

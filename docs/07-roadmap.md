@@ -15,7 +15,7 @@
 交叉编译 `GOOS=windows` / `darwin` 产物，Windows 路径探测和进程检测按 RimCrow 的做法用平台注入和夹具测试，打包脚本，Windows 下原子写入的边界情况。
 
 **之后按需评估**
-工坊搜索与下载、日志分析、贴图优化、导入导出分享码、多环境隔离。
+工坊搜索与下载、日志分析、贴图优化、导入导出分享码、多环境隔离、场景模组 `.rsc`、外部元数据库（SteamDB、Use This Instead、No Version Warning）、RimCrow 的联锁组、语言包贴靠、智能插入。
 
 ## 测试数据
 
@@ -27,8 +27,17 @@
 - **社区规则**：沿用 RimSort `communityRules.json` 格式和地址，第一版不内置快照，设置页手动下载并缓存，全部按软约束处理，详见 `04-sorting.md`。
 - **用户规则**：第一版只支持单模组的 `loadAfter`、`loadBefore`、`loadTop`、`loadBottom`，存 `rules/user.json`，结构同社区规则的单条记录；不做“动态规则”。
 - **About.xml.disabled**：扫描时识别为已安装但物理禁用，照常解析元数据；第一版不做改名的物理切换，启用和停用只写 `ModsConfig.xml`。官方模块缺失 `About.xml` 时从 `ExpansionDefs.xml` 兜底读取名称和描述。
-- **缺失与重复**：`activeMods` 里找不到模组的 ID 原样保留，只报告 `missing_mod`；重复 packageId 只报告 `duplicate_package_id`，排序和保存都不自动取舍。
-- **分层强度**：第 0 层（Harmony、Prepatcher、本体、DLC 及其依赖）是硬约束；第 1 层和第 3 层（`loadTop`、框架、`loadBottom`）按软约束路由，违反时只提示。
+- **缺失模组**：`activeMods` 里找不到模组的 ID 原样保留，只报告 `missing_mod`。
+- **重复 packageId 与 `_steam` 后缀**：重复仍报告 `duplicate_package_id`，但解析和写回按 ID 是否带 `_steam` 后缀与来源优先级选择副本（裸 ID：LUDEON → LOCAL → STEAM_WORKSHOP；带 `_steam`：工坊优先；同来源多副本按路径稳定排序取第一个），`_steam` 后缀写回保留。
+- **版本块**：`*ByVersion` 命中 `<v1.7>` 时非追加式替换基础块，空块等同清空；`forceLoad*` 始终叠加，不受版本块影响。
+- **supportedVersions 分级**：存在但不含 1.7 报 `unsupported_version`，缺失报 `unknown_version`，只声明 1.6 及以上按软警告。
+- **环消解**：按来源优先级加权（社区 < 原生普通 < 用户 < 依赖与 `forceLoad*`），反复删除权重最小的边，平手按包名稳定，记录完整环路径和肇事规则。
+- **内置分层名单**：第 0 层和第 1 层内置 RimSort 的 `KNOWN_TIER_ZERO_MODS` / `KNOWN_TIER_ONE_MODS`，第 1 层另加 RimCrow 的 `framework` / `.lib` / `library` 模糊判定，仍按软约束路由。
+- **旧式 packageId**：缺失时按 RimWorld / RimSort 的旧式 ID 算法生成并标记，生成失败才记无法解析。
+- **缺少 `ModsConfig.xml`**：用户明确确认后新建，`version` 取 `Version.txt`，`knownExpansions` 取探测到的官方 DLC。
+- **保存前官方内容校验**：Core 和已启用的官方 DLC 必须在配置的 `Data/` 下识别，否则弹出“仍然保存”确认，默认取消。
+- **非 Steam 安装与 Proton 前缀**：有界浅层探测（最多 2 层、每目录 500 项、跳过符号链接和隐藏目录）、Heroic 元数据、GOG 注册表；Linux 用户数据目录候选包含 `compatdata/294100/pfx/.../Config`。
+- **分层强度**：第 0 层（内置名单及递归依赖）是硬约束；第 1 层和第 3 层（`loadTop`、框架、`loadBottom`）按软约束路由，违反时只提示。
 - **端口**：默认 `-addr 127.0.0.1:0` 每次由系统分配，已用端口只记录不复用；显式传 `-addr` 时才固定端口。
 - **配置方案导入导出**：导出用 RimSort 的 JSON 格式（`version`、`activeMods`、`knownExpansions`）；导入同时接受 RimSort JSON 和 RimSort 能读的 XML 列表（`ModsConfigData`、`.rml`、`.rws` 存档的 `modIds`）。文档参考 RimSort 的 `app/services/mod_list_parser.py` 和 `app/controllers/troubleshooting_controller.py`。
 - **Windows 验证方式**：参考 RimCrow，不依赖 Windows 实机跑测试。路径逻辑把平台名、环境变量和注册表读取做成可注入的依赖，测试里用 `Windows` 平台名加临时目录里构造的 `libraryfolders.vdf`、`appmanifest_294100.acf` 和假注册表验证；进程检测把进程列表来源做成可替换的，测试里传入假的进程名列表验证匹配逻辑，进程名覆盖 `RimWorld.exe`、`RimWorldWin64.exe`、`RimWorldWin.exe`、`RimWorld.dll`、`RimWorld`、`RimWorldLinux`、`RimWorldLinux.x86_64`、`RimWorldMac`。真实 Windows 上的打包产物和原子写入由用户实测，作为发布前的人工检查项。

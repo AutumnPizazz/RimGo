@@ -41,6 +41,7 @@ RimGo 把下面几件事集中到一个本地网页里：
 - AI 诊断、AI 别名生成。
 - 多环境隔离和启动游戏、快捷方式部署。
 - 错误日志聚类分析。
+- 外部元数据库（SteamDB、Use This Instead、No Version Warning）和 `.rsc` 场景模组。
 
 ## 对 RimCrow 的借鉴
 
