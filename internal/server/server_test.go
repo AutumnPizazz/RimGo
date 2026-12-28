@@ -560,3 +560,43 @@ func TestSortPreservesSteamSuffixAndCase(t *testing.T) {
 		t.Errorf("_steam suffix should be preserved: %v", after)
 	}
 }
+
+func TestUserRulesFragmentMergeAndRemove(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	// 分两次添加不同方向规则，应合并而不是互相覆盖
+	c.do("PUT", "/api/rules/user", map[string]any{"modId": "test.consumer", "fragment": map[string]any{
+		"loadAfter": map[string]any{"test.dep": map[string]any{"comment": "a"}},
+	}}, nil)
+	c.do("PUT", "/api/rules/user", map[string]any{"modId": "test.consumer", "fragment": map[string]any{
+		"loadBefore": map[string]any{"brrainz.harmony": map[string]any{"comment": "b"}},
+	}}, nil)
+	_, resp, _ := c.do("GET", "/api/rules/user", nil, nil)
+	rulesMap := resp["rules"].(map[string]any)
+	consumer := rulesMap["test.consumer"].(map[string]any)
+	if len(consumer["loadAfter"].(map[string]any)) != 1 || len(consumer["loadBefore"].(map[string]any)) != 1 {
+		t.Fatalf("rules not merged: %v", consumer)
+	}
+	// 添加置顶，再删除方向规则
+	c.do("PUT", "/api/rules/user", map[string]any{"modId": "test.consumer", "fragment": map[string]any{
+		"loadTop": map[string]any{"value": true, "comment": "顶"},
+	}}, nil)
+	c.do("PUT", "/api/rules/user", map[string]any{"modId": "test.consumer", "removeRule": map[string]any{"field": "loadAfter", "target": "test.dep"}}, nil)
+	_, resp2, _ := c.do("GET", "/api/rules/user", nil, nil)
+	consumer = resp2["rules"].(map[string]any)["test.consumer"].(map[string]any)
+	if len(consumer["loadAfter"].(map[string]any)) != 0 || len(consumer["loadBefore"].(map[string]any)) != 1 {
+		t.Errorf("remove failed: %v", consumer)
+	}
+	if consumer["loadTop"].(map[string]any)["value"] != true {
+		t.Errorf("loadTop lost: %v", consumer)
+	}
+	// 清除置顶并删除最后一条规则后，该模组应从文件中消失
+	c.do("PUT", "/api/rules/user", map[string]any{"modId": "test.consumer", "clearPosition": "loadTop"}, nil)
+	c.do("PUT", "/api/rules/user", map[string]any{"modId": "test.consumer", "removeRule": map[string]any{"field": "loadBefore", "target": "brrainz.harmony"}}, nil)
+	_, resp3, _ := c.do("GET", "/api/rules/user", nil, nil)
+	rulesMap = resp3["rules"].(map[string]any)
+	if _, exists := rulesMap["test.consumer"]; exists {
+		t.Errorf("empty rule should be deleted: %v", rulesMap)
+	}
+}

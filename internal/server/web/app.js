@@ -159,12 +159,37 @@ function updateBadge() {
 function setDirty(v) {
   state.dirty = v;
   if (v) {
-    if (!state.unsavedBanner) {
-      state.unsavedBanner = true;
-    }
+    refreshDiagnostics();
   } else {
     state.unsavedBanner = false;
   }
+}
+
+let diagSeq = 0;
+async function refreshDiagnostics() {
+  const seq = ++diagSeq;
+  try {
+    const resp = await api('/api/diagnostics', { method: 'POST', body: { activeMods: state.active } });
+    if (seq !== diagSeq) return;
+    state.diagnostics = resp.diagnostics || [];
+    updateBadge();
+    if (state.page === 'mods' || state.page === 'diagnostics') render();
+  } catch (e) { /* 草稿诊断失败不打断交互 */ }
+}
+
+function normalizedRuleObj(raw) {
+  const obj = Object.assign({}, raw || {});
+  obj.loadAfter = Object.assign({}, obj.loadAfter || {});
+  obj.loadBefore = Object.assign({}, obj.loadBefore || {});
+  obj.incompatibleWith = Object.assign({}, obj.incompatibleWith || {});
+  obj.loadTop = Object.assign({ value: false, comment: '' }, obj.loadTop || {});
+  obj.loadBottom = Object.assign({ value: false, comment: '' }, obj.loadBottom || {});
+  return obj;
+}
+
+function ruleIsEmpty(obj) {
+  return !Object.keys(obj.loadAfter).length && !Object.keys(obj.loadBefore).length &&
+    !Object.keys(obj.incompatibleWith).length && !obj.loadTop.value && !obj.loadBottom.value;
 }
 
 // ---------- 页面渲染 ----------
@@ -794,6 +819,12 @@ function openDetail(id) {
     ${m && m.communityRuleExists ? `<div class="form-row"><button id="toggleCommunityModBtn">${m.communityDisabled ? '启用该模组的社区规则' : '禁用该模组的社区规则'}</button></div>` : ''}
     <h3>用户规则</h3>
     <div class="note">当前规则：后置 ${esc(loadAfter.join(', ') || '无')}；前置 ${esc(loadBefore.join(', ') || '无')}；${rules.loadTop && rules.loadTop.value ? '置顶；' : ''}${rules.loadBottom && rules.loadBottom.value ? '置底；' : ''}</div>
+    <div class="list" style="margin:6px 0">
+      ${loadAfter.map(t => `<div class="row" style="padding:4px 8px"><div class="grow">必须在 ${esc(activeDisplayName(t))} 之后 <span class="note">${esc(t)}</span></div><button class="small danger" data-del-rule="loadAfter:${esc(t)}">删除</button></div>`).join('')}
+      ${loadBefore.map(t => `<div class="row" style="padding:4px 8px"><div class="grow">必须在 ${esc(activeDisplayName(t))} 之前 <span class="note">${esc(t)}</span></div><button class="small danger" data-del-rule="loadBefore:${esc(t)}">删除</button></div>`).join('')}
+      ${rules.loadTop && rules.loadTop.value ? `<div class="row" style="padding:4px 8px"><div class="grow">置顶</div><button class="small danger" data-del-rule="loadTop:">删除</button></div>` : ''}
+      ${rules.loadBottom && rules.loadBottom.value ? `<div class="row" style="padding:4px 8px"><div class="grow">置底</div><button class="small danger" data-del-rule="loadBottom:">删除</button></div>` : ''}
+    </div>
     <div class="form-row">
       <select id="ruleType">
         <option value="loadAfter">必须在某模组之后</option>
@@ -809,26 +840,47 @@ function openDetail(id) {
   `;
   panel.classList.remove('hidden');
   $('#closeDetail').onclick = () => panel.classList.add('hidden');
-  const addUserRule = async (rulesObj) => {
+  const saveUserRule = async (obj) => {
     try {
-      await api('/api/rules/user', { method: 'PUT', body: { rules: rulesObj } });
+      await api('/api/rules/user', { method: 'PUT', body: { modId: n, fragment: obj } });
       const resp = await api('/api/rules/user');
       state.userRules = resp.rules || {};
-      const diag = await api('/api/diagnostics', { method: 'POST', body: { activeMods: state.active } });
-      state.diagnostics = diag.diagnostics || [];
-      updateBadge();
+      await refreshDiagnostics();
       openDetail(id);
       render();
+      toast('用户规则已保存', 'ok');
     } catch (e) { showError(e); }
   };
+  const currentObj = () => normalizedRuleObj(state.userRules[n]);
   $('#addRuleBtn').onclick = () => {
     const type = $('#ruleType').value;
     const target = $('#ruleTarget').value;
     if (!target) return;
-    addUserRule({ [n]: { [type]: { [target]: { comment: '' } } } });
+    const obj = currentObj();
+    obj[type][target] = { comment: '' };
+    saveUserRule(obj);
   };
-  $('#topRuleBtn').onclick = () => addUserRule({ [n]: { loadTop: { value: true, comment: '' } } });
-  $('#bottomRuleBtn').onclick = () => addUserRule({ [n]: { loadBottom: { value: true, comment: '' } } });
+  $('#topRuleBtn').onclick = () => { const obj = currentObj(); obj.loadTop = { value: true, comment: '' }; obj.loadBottom = { value: false, comment: '' }; saveUserRule(obj); };
+  $('#bottomRuleBtn').onclick = () => { const obj = currentObj(); obj.loadBottom = { value: true, comment: '' }; obj.loadTop = { value: false, comment: '' }; saveUserRule(obj); };
+  $$('[data-del-rule]', panel).forEach(btn => {
+    btn.onclick = async () => {
+      const [type, target] = btn.dataset.delRule.split(':');
+      try {
+        let body;
+        if (type === 'loadTop' || type === 'loadBottom') {
+          body = { modId: n, clearPosition: type };
+        } else {
+          body = { modId: n, removeRule: { field: type, target } };
+        }
+        await api('/api/rules/user', { method: 'PUT', body });
+        const resp = await api('/api/rules/user');
+        state.userRules = resp.rules || {};
+        await refreshDiagnostics();
+        openDetail(id);
+        render();
+      } catch (e) { showError(e); }
+    };
+  });
   const toggleCommunity = $('#toggleCommunityModBtn');
   if (toggleCommunity) toggleCommunity.onclick = async () => {
     try {

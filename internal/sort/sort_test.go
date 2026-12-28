@@ -342,3 +342,48 @@ func firstN(list []rimworld.Diagnostic, n int) []rimworld.Diagnostic {
 	}
 	return list
 }
+
+func TestMergeUserRuleAndRemove(t *testing.T) {
+	r := MergeUserRule(nil, RuleFragment{
+		LoadAfter:  map[string]string{"b": "after b"},
+		HasLoadTop: true, LoadTop: true, LoadTopComment: "top",
+	})
+	if !r.LoadTop || r.LoadAfter["b"] != "after b" {
+		t.Fatalf("merged = %+v", r)
+	}
+	// 追加 loadBefore 不覆盖已有 loadAfter
+	r = MergeUserRule(r, RuleFragment{LoadBefore: map[string]string{"c": "before c"}, LoadTopComment: "ignored"})
+	if r.LoadBefore["c"] != "before c" || r.LoadAfter["b"] != "after b" || !r.LoadTop {
+		t.Errorf("merge append = %+v", r)
+	}
+	// 置底与置顶互斥
+	r = MergeUserRule(r, RuleFragment{HasLoadBottom: true, LoadBottom: true})
+	if r.LoadBottom != true || r.LoadTop != false {
+		t.Errorf("bottom should clear top: %+v", r)
+	}
+	// 显式关闭 loadTop 不影响其他字段
+	r = MergeUserRule(r, RuleFragment{HasLoadTop: true, LoadTop: false})
+	if r.LoadTop || !r.LoadBottom || r.LoadAfter["b"] == "" {
+		t.Errorf("explicit false = %+v", r)
+	}
+	RemoveRuleTarget(r, "loadAfter", "B")
+	if len(r.LoadAfter) != 0 || r.LoadBefore["c"] == "" {
+		t.Errorf("remove = %+v", r)
+	}
+	if r.IsEmpty() {
+		t.Error("should not be empty")
+	}
+	RemoveRuleTarget(r, "loadBefore", "c")
+	r = MergeUserRule(r, RuleFragment{HasLoadBottom: true, LoadBottom: false})
+	if !r.IsEmpty() {
+		t.Errorf("should be empty: %+v", r)
+	}
+	// FragmentFromRaw
+	frag := FragmentFromRaw(map[string]any{
+		"loadBefore": map[string]any{"x": map[string]any{"comment": "note"}},
+		"loadTop":    map[string]any{"value": true, "comment": "t"},
+	})
+	if frag.LoadBefore["x"] != "note" || !frag.HasLoadTop || !frag.LoadTop || frag.HasLoadBottom {
+		t.Errorf("fragment = %+v", frag)
+	}
+}

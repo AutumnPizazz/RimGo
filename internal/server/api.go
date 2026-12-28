@@ -910,10 +910,16 @@ func (s *Server) handleUserRules(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"rules": json.RawMessage(data)})
 	case http.MethodPut:
 		var req struct {
-			// ModID 与规则动作
-			ModID          string          `json:"modId"`
-			Rules          json.RawMessage `json:"rules"`
-			DeletePosition bool            `json:"deletePosition"`
+			// Rules 可以是按 packageId 索引的多个片段，也可以是带 rules 外层包装的完整文件。
+			Rules json.RawMessage `json:"rules"`
+			// 单条片段操作
+			ModID      string         `json:"modId"`
+			Fragment   map[string]any `json:"fragment"`
+			RemoveRule *struct {
+				Field  string `json:"field"`
+				Target string `json:"target"`
+			} `json:"removeRule"`
+			ClearPosition string `json:"clearPosition"` // loadTop / loadBottom
 		}
 		if apiErr := decodeJSON(r, &req); apiErr != nil {
 			writeError(w, apiErr)
@@ -924,25 +930,50 @@ func (s *Server) handleUserRules(w http.ResponseWriter, r *http.Request) {
 			writeError(w, newAPIError(http.StatusInternalServerError, "user_rules_read_failed", "读取用户规则失败", err.Error()))
 			return
 		}
-		if len(req.Rules) > 0 {
-			// 接受单个模组的片段（RimSort 社区规则格式）
+		if rf.Rules == nil {
+			rf.Rules = map[string]*sort.ModRules{}
+		}
+		if len(req.Rules) > 0 && req.ModID == "" {
+			// 完整文件或按 packageId 索引的片段集合：允许用空片段删除对应模组规则。
 			parsed, err := sort.ParseUserRules(req.Rules)
 			if err != nil {
 				writeError(w, newAPIError(http.StatusBadRequest, "invalid_rules", "规则格式错误", err.Error()))
 				return
 			}
 			for k, v := range parsed.Rules {
-				if v == nil || len(v.LoadAfter) == 0 && len(v.LoadBefore) == 0 && len(v.IncompatibleWith) == 0 && !v.LoadTop && !v.LoadBottom {
+				if v == nil || v.IsEmpty() {
 					delete(rf.Rules, k)
 				} else {
 					rf.Rules[k] = v
 				}
 			}
 		}
-		if req.ModID != "" && req.DeletePosition {
-			if r := rf.Rules[rimworld.NormalizeID(req.ModID)]; r != nil {
-				r.LoadTop = false
-				r.LoadBottom = false
+		if req.ModID != "" {
+			key := rimworld.NormalizeID(req.ModID)
+			r := rf.Rules[key]
+			if r == nil {
+				r = &sort.ModRules{}
+			}
+			if req.RemoveRule != nil {
+				sort.RemoveRuleTarget(r, req.RemoveRule.Field, req.RemoveRule.Target)
+			}
+			if req.ClearPosition != "" {
+				switch req.ClearPosition {
+				case "loadTop":
+					r.LoadTop = false
+					r.LoadTopComment = ""
+				case "loadBottom":
+					r.LoadBottom = false
+					r.LoadBottomComment = ""
+				}
+			}
+			if req.Fragment != nil {
+				r = sort.MergeUserRule(r, sort.FragmentFromRaw(req.Fragment))
+			}
+			if r.IsEmpty() {
+				delete(rf.Rules, key)
+			} else {
+				rf.Rules[key] = r
 			}
 		}
 		data, err := sort.MarshalUserRules(rf)

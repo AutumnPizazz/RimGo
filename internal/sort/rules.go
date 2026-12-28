@@ -64,6 +64,29 @@ type rawRule struct {
 	IncompatibleWith map[string]rawComment `json:"incompatibleWith"`
 }
 
+// toRule 把原始 JSON 规则转成内部结构。
+func (rr rawRule) toRule() *ModRules {
+	out := &ModRules{
+		LoadAfter:         map[string]string{},
+		LoadBefore:        map[string]string{},
+		IncompatibleWith:  map[string]string{},
+		LoadTop:           rr.LoadTop.Value,
+		LoadBottom:        rr.LoadBottom.Value,
+		LoadTopComment:    rr.LoadTop.Comment,
+		LoadBottomComment: rr.LoadBottom.Comment,
+	}
+	for k, v := range rr.LoadAfter {
+		out.LoadAfter[normalizeID(k)] = v.Comment
+	}
+	for k, v := range rr.LoadBefore {
+		out.LoadBefore[normalizeID(k)] = v.Comment
+	}
+	for k, v := range rr.IncompatibleWith {
+		out.IncompatibleWith[normalizeID(k)] = v.Comment
+	}
+	return out
+}
+
 type rawComment struct {
 	Name    string `json:"name"`
 	Comment string `json:"comment"`
@@ -77,28 +100,6 @@ type rawBool struct {
 // RulesFile 是解析后的规则集合，按 packageId 小写索引。
 type RulesFile struct {
 	Rules map[string]*ModRules `json:"-"`
-}
-
-func (rr rawRule) toModRules() *ModRules {
-	out := &ModRules{
-		LoadAfter:         map[string]string{},
-		LoadBefore:        map[string]string{},
-		LoadTop:           rr.LoadTop.Value,
-		LoadBottom:        rr.LoadBottom.Value,
-		LoadTopComment:    rr.LoadTop.Comment,
-		LoadBottomComment: rr.LoadBottom.Comment,
-		IncompatibleWith:  map[string]string{},
-	}
-	for k, v := range rr.LoadAfter {
-		out.LoadAfter[normalizeID(k)] = v.Comment
-	}
-	for k, v := range rr.LoadBefore {
-		out.LoadBefore[normalizeID(k)] = v.Comment
-	}
-	for k, v := range rr.IncompatibleWith {
-		out.IncompatibleWith[normalizeID(k)] = v.Comment
-	}
-	return out
 }
 
 func normalizeID(s string) string {
@@ -117,7 +118,7 @@ func ParseCommunityRules(data []byte) (*RulesFile, error) {
 	}
 	rf := &RulesFile{Rules: map[string]*ModRules{}}
 	for k, v := range doc.Rules {
-		rf.Rules[normalizeID(k)] = v.toModRules()
+		rf.Rules[normalizeID(k)] = v.toRule()
 	}
 	return rf, nil
 }
@@ -144,7 +145,7 @@ func ParseUserRules(data []byte) (*RulesFile, error) {
 			// 忽略未知结构，例如 timestamp
 			continue
 		}
-		rf.Rules[normalizeID(k)] = rr.toModRules()
+		rf.Rules[normalizeID(k)] = rr.toRule()
 	}
 	return rf, nil
 }
