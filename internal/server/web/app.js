@@ -294,10 +294,16 @@ function renderActiveRow(id, idx) {
   const warnCount = diags.filter(d => d.severity === 'warning').length;
   const diagTips = diags.map(d => d.message + (d.detail ? '：' + d.detail : '')).join('\n');
   const name = m ? (m.name || m.packageId) : id;
-  const meta = m ? `${esc(m.author || '未知作者')} · ${esc(m.packageId)}` : '未找到对应模组目录';
+  const meta = m ? `${esc(m.author || '未知作者')} · ${esc(m.packageId)} · 依赖 ${(m.dependencies || []).length}` : '未找到对应模组目录';
   const tags = [];
   if (m) {
     tags.push(`<span class="tag ${sourceClass(m)}">${esc(sourceLabel(m))}</span>`);
+    if (m.hasSupportedVersions) {
+      const supports17 = (m.supportedVersions || []).some(v => String(v).startsWith('1.7'));
+      tags.push(supports17 ? '<span class="tag ok">支持 1.7</span>' : '<span class="tag err">不支持 1.7</span>');
+    } else if (!m.unparseable) {
+      tags.push('<span class="tag warn">版本未知</span>');
+    }
     if (m.disabled) tags.push('<span class="tag warn">物理禁用</span>');
     if (m.legacyId) tags.push('<span class="tag">旧式 ID</span>');
     if (m.unparseable) tags.push('<span class="tag err">无法解析</span>');
