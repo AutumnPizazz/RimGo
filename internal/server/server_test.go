@@ -642,3 +642,44 @@ func TestConcurrentAPIRequests(t *testing.T) {
 type errInvalidStatus struct{ code int }
 
 func (e errInvalidStatus) Error() string { return "status " + strconv.Itoa(e.code) }
+
+func TestManualPathsSurviveRestart(t *testing.T) {
+	f := newFixture(t)
+	s1 := newTestServer(t, f)
+	c1 := newClient(t, s1)
+	c1.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	// 用户手动改本地模组目录到一个自定义位置
+	customMods := filepath.Join(f.root, "custom-mods")
+	writeFile(t, filepath.Join(customMods, "CustomMod", "About", "About.xml"), `<ModMetaData><packageId>custom.mod</packageId><name>Custom</name></ModMetaData>`)
+	resp, _, _ := c1.do("POST", "/api/config/update", map[string]any{"paths": map[string]any{"localModsDir": customMods}}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("update failed: %d", resp.StatusCode)
+	}
+	// 重启服务器（同一 dataDir）
+	s2 := newTestServer(t, f)
+	c2 := newClient(t, s2)
+	_, modsResp, _ := c2.do("GET", "/api/mods", nil, nil)
+	found := false
+	for _, raw := range modsResp["mods"].([]any) {
+		if raw.(map[string]any)["packageId"] == "custom.mod" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("custom local mods dir not used after restart: %v", modsResp["mods"])
+	}
+	_, state2, _ := c2.do("GET", "/api/state", nil, nil)
+	paths := state2["paths"].(map[string]any)
+	if paths["localModsDir"] != customMods {
+		t.Errorf("localModsDir = %v, want %s", paths["localModsDir"], customMods)
+	}
+	if paths["manual"].(map[string]any)["localModsDir"] != true {
+		t.Errorf("manual flag lost: %v", paths["manual"])
+	}
+	// 重新探测不应覆盖手动路径
+	c2.do("POST", "/api/probe/refresh", map[string]any{}, nil)
+	_, state3, _ := c2.do("GET", "/api/state", nil, nil)
+	if state3["paths"].(map[string]any)["localModsDir"] != customMods {
+		t.Errorf("reprobe overwrote manual path: %v", state3["paths"])
+	}
+}
