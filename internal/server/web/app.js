@@ -813,6 +813,7 @@ function openDetail(id) {
       <h3>${esc(m ? (m.name || m.packageId) : id)}</h3>
       <button class="small" id="closeDetail">关闭</button>
     </div>
+    ${m && m.previewPath ? `<div style="margin:8px 0"><img class="preview-thumb" alt="缩略图" src="/api/preview?packageId=${encodeURIComponent(m.packageId)}" onerror="this.closest('div').style.display='none'"></div>` : ''}
     ${m ? `
       <div class="detail-body">
         <div><span class="label">packageId：</span>${esc(m.packageId)} ${m.legacyId ? '<span class="tag">旧式 ID</span>' : ''} ${m.disabled ? '<span class="tag warn">物理禁用</span>' : ''}</div>

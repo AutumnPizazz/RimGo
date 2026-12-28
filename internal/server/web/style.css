@@ -115,3 +115,12 @@ details summary { cursor: pointer; font-weight: 600; }
 .actions-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .form-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 .form-row select, .form-row input { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+
+.preview-thumb {
+  max-width: 240px;
+  max-height: 160px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: #fafbfc;
+  image-rendering: auto;
+}
