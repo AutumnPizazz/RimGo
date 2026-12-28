@@ -28,6 +28,9 @@ type Env struct {
 	// ReadRegistry 读取 Windows 注册表值；nil 表示不支持/读取失败。
 	// 参数依次为 hive、key、value。
 	ReadRegistry func(hive, key, value string) (string, bool)
+	// ReadRegistrySubtree 读取某个注册表键下所有子键的同名值
+	// （例如 HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*\path）。
+	ReadRegistrySubtree func(hive, key, value string) []string
 }
 
 func (e *Env) getenv(key string) string {
@@ -66,7 +69,12 @@ type ChosenPaths struct {
 
 // DefaultEnv 返回按当前运行环境构造的 Env。
 func DefaultEnv() *Env {
-	return &Env{Platform: platformName(), Home: homeDir()}
+	env := &Env{Platform: platformName(), Home: homeDir()}
+	if env.Platform == PlatformWindows {
+		env.ReadRegistry = defaultReadRegistry
+		env.ReadRegistrySubtree = defaultReadRegistrySubtree
+	}
+	return env
 }
 
 func homeDir() string {
@@ -480,7 +488,11 @@ func standaloneCandidates(env *Env) []Source {
 				add(p, "Heroic installed.json ("+installed+")")
 			}
 		}
-		if env.ReadRegistry != nil {
+		if env.ReadRegistrySubtree != nil {
+			for _, v := range env.ReadRegistrySubtree("HKLM", `SOFTWARE\WOW6432Node\GOG.com\Games`, "path") {
+				add(v, "GOG Galaxy 注册表 HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games\\*\\path")
+			}
+		} else if env.ReadRegistry != nil {
 			if v, ok := env.ReadRegistry("HKLM", `SOFTWARE\WOW6432Node\GOG.com\Games`, "path"); ok && v != "" {
 				add(v, "GOG Galaxy 注册表 HKLM\\SOFTWARE\\WOW6432Node\\GOG.com\\Games")
 			}
