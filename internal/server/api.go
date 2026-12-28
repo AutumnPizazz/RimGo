@@ -597,6 +597,10 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 	}
 	parts := strings.Split(rest, "/")
 	id := parts[0]
+	if id == "compare" && r.Method == http.MethodGet && len(parts) == 1 {
+		s.handleProfileCompare(w, r)
+		return
+	}
 	if len(parts) == 2 && parts[1] == "export" && r.Method == http.MethodGet {
 		p, err := store.LoadProfile(s.app, id)
 		if err != nil {
@@ -986,4 +990,75 @@ func defaultFetchURL(url string) ([]byte, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+// handleProfileCompare 对比两个配置方案：新增、移除与相对顺序变化。
+func (s *Server) handleProfileCompare(w http.ResponseWriter, r *http.Request) {
+	aID := r.URL.Query().Get("a")
+	bID := r.URL.Query().Get("b")
+	if aID == "" || bID == "" {
+		writeError(w, newAPIError(http.StatusBadRequest, "missing_params", "对比方案需要提供 a 和 b 两个方案 ID", ""))
+		return
+	}
+	a, err := store.LoadProfile(s.app, aID)
+	if err != nil {
+		writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", aID+": "+err.Error()))
+		return
+	}
+	b, err := store.LoadProfile(s.app, bID)
+	if err != nil {
+		writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", bID+": "+err.Error()))
+		return
+	}
+	norm := func(list []string) []string {
+		out := make([]string, 0, len(list))
+		for _, id := range list {
+			id = rimworld.NormalizeID(id)
+			if id != "" {
+				out = append(out, id)
+			}
+		}
+		return out
+	}
+	aList, bList := norm(a.ActiveMods), norm(b.ActiveMods)
+	aSet, bSet := map[string]bool{}, map[string]bool{}
+	aPos, bPos := map[string]int{}, map[string]int{}
+	for i, id := range aList {
+		aSet[id] = true
+		if _, ok := aPos[id]; !ok {
+			aPos[id] = i
+		}
+	}
+	for i, id := range bList {
+		bSet[id] = true
+		if _, ok := bPos[id]; !ok {
+			bPos[id] = i
+		}
+	}
+	type diffItem struct {
+		PackageID string `json:"packageId"`
+		A         int    `json:"aIndex"`
+		B         int    `json:"bIndex"`
+	}
+	var onlyA, onlyB, reordered []diffItem
+	for i, id := range aList {
+		if !bSet[id] {
+			onlyA = append(onlyA, diffItem{PackageID: id, A: i, B: -1})
+		}
+	}
+	for i, id := range bList {
+		if !aSet[id] {
+			onlyB = append(onlyB, diffItem{PackageID: id, A: -1, B: i})
+		} else if aPos[id] != i {
+			reordered = append(reordered, diffItem{PackageID: id, A: aPos[id], B: i})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"a":         map[string]any{"id": a.ID, "name": a.Name, "count": len(aList)},
+		"b":         map[string]any{"id": b.ID, "name": b.Name, "count": len(bList)},
+		"onlyInA":   onlyA,
+		"onlyInB":   onlyB,
+		"reordered": reordered,
+		"identical": len(onlyA) == 0 && len(onlyB) == 0 && len(reordered) == 0,
+	})
 }

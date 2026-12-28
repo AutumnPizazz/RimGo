@@ -479,3 +479,43 @@ func indexOf(list []string, s string) int {
 	}
 	return -1
 }
+
+func TestProfileCompare(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	// 建立两个方案：A = 当前顺序，B 增删调序
+	_, pA, _ := c.do("POST", "/api/profiles", map[string]any{"name": "A", "activeMods": []string{"a.one", "b.two", "c.three"}}, nil)
+	_, pB, _ := c.do("POST", "/api/profiles", map[string]any{"name": "B", "activeMods": []string{"c.three", "a.one", "d.four"}}, nil)
+	aID, bID := pA["id"].(string), pB["id"].(string)
+	resp, res, _ := c.do("GET", "/api/profiles/compare?a="+aID+"&b="+bID, nil, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("compare status = %d %v", resp.StatusCode, res)
+	}
+	if res["identical"] != false {
+		t.Errorf("identical = %v", res["identical"])
+	}
+	onlyA := res["onlyInA"].([]any)
+	onlyB := res["onlyInB"].([]any)
+	reordered := res["reordered"].([]any)
+	if len(onlyA) != 1 || onlyA[0].(map[string]any)["packageId"] != "b.two" {
+		t.Errorf("onlyInA = %v", onlyA)
+	}
+	if len(onlyB) != 1 || onlyB[0].(map[string]any)["packageId"] != "d.four" {
+		t.Errorf("onlyInB = %v", onlyB)
+	}
+	if len(reordered) != 2 {
+		t.Errorf("reordered = %v", reordered)
+	}
+	// 相同方案
+	_, res2, _ := c.do("GET", "/api/profiles/compare?a="+aID+"&b="+aID, nil, nil)
+	if res2["identical"] != true {
+		t.Errorf("identical compare = %v", res2)
+	}
+	// 缺参数
+	resp, data, _ := c.do("GET", "/api/profiles/compare?a="+aID, nil, nil)
+	if resp.StatusCode != 400 || data["code"] != "missing_params" {
+		t.Errorf("missing params: %d %v", resp.StatusCode, data)
+	}
+}

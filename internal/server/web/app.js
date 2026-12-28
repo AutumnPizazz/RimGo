@@ -451,6 +451,12 @@ function renderProfilesPage() {
       <label class="tag" style="cursor:pointer">导入方案<input type="file" id="importFile" accept=".json,.xml,.rml,.rws" class="hidden"></label>
       <span class="note">导入支持 RimSort JSON 与 ModsConfig / .rml / .rws XML 列表</span>
     </div>
+    <div class="toolbar">
+      <select id="cmpA"><option value="">方案 A</option>${state.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+      <select id="cmpB"><option value="">方案 B</option>${state.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+      <button id="cmpBtn">对比</button>
+    </div>
+    <div id="cmpResult"></div>
     <div class="list">${rows}</div>
   `;
 }
@@ -513,6 +519,23 @@ function bindProfilesPage() {
       } catch (e) { showError(e); }
     };
   });
+  const cmpBtn = $('#cmpBtn');
+  if (cmpBtn) cmpBtn.onclick = async () => {
+    const a = $('#cmpA').value, b = $('#cmpB').value;
+    const box = $('#cmpResult');
+    if (!a || !b) { box.innerHTML = '<div class="unsaved">请选择两个方案。</div>'; return; }
+    try {
+      const res = await api(`/api/profiles/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
+      const names = {};
+      const renderItems = (items, cls, idxKey) => items.map(it => `<div class="${cls}">${esc(activeDisplayName(it.packageId))} <span class="note">${esc(it.packageId)}</span>${it[idxKey] >= 0 ? ` <span class="note">（A 第 ${it.aIndex + 1} / B 第 ${it.bIndex + 1} 位）</span>` : ''}</div>`).join('');
+      box.innerHTML = `<div class="panel">
+        <div><strong>${esc(res.a.name)}</strong>（${res.a.count}） vs <strong>${esc(res.b.name)}</strong>（${res.b.count}）${res.identical ? ' — 完全相同' : ''}</div>
+        ${res.onlyInA.length ? '<h3>只在 A 中</h3>' + renderItems(res.onlyInA, 'diff-del', 'aIndex') : ''}
+        ${res.onlyInB.length ? '<h3>只在 B 中</h3>' + renderItems(res.onlyInB, 'diff-add', 'bIndex') : ''}
+        ${res.reordered.length ? '<h3>相对顺序变化</h3>' + renderItems(res.reordered, '', 'bIndex') : ''}
+      </div>`;
+    } catch (e) { showError(e); box.innerHTML = '<div class="unsaved">对比失败</div>'; }
+  };
   $$('[data-profile-del]').forEach(btn => {
     btn.onclick = async () => {
       if (!confirm('删除这个方案？')) return;
