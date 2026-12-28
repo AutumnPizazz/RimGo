@@ -350,10 +350,17 @@ func (s *Server) handleMods(w http.ResponseWriter, r *http.Request) {
 		views = append(views, v)
 	}
 	_ = resolved
+	if missing == nil {
+		missing = []string{}
+	}
+	notes := scanNotes(s.scanRes)
+	if notes == nil {
+		notes = []string{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mods":    views,
 		"missing": missing,
-		"notes":   scanNotes(s.scanRes),
+		"notes":   notes,
 	})
 }
 
@@ -502,6 +509,12 @@ func (s *Server) handleSort(w http.ResponseWriter, r *http.Request) {
 		}
 		return out
 	}
+	if res.Unresolved == nil {
+		res.Unresolved = []sort.UnresolvedEdge{}
+	}
+	if res.Cycles == nil {
+		res.Cycles = []sort.CycleInfo{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"before":     before,
 		"after":      res.Order,
@@ -634,6 +647,9 @@ func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, newAPIError(http.StatusInternalServerError, "profiles_list_failed", "读取方案列表失败", err.Error()))
 			return
+		}
+		if list == nil {
+			list = []store.ProfileSummary{}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"profiles": list})
 	case http.MethodPost:
@@ -843,6 +859,9 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, newAPIError(http.StatusInternalServerError, "backups_list_failed", "读取备份列表失败", err.Error()))
 		return
+	}
+	if backups == nil {
+		backups = []store.Backup{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"backups": backups})
 }
@@ -1174,7 +1193,9 @@ func (s *Server) handleProfileCompare(w http.ResponseWriter, r *http.Request) {
 		A         int    `json:"aIndex"`
 		B         int    `json:"bIndex"`
 	}
-	var onlyA, onlyB, reordered []diffItem
+	onlyA := []diffItem{}
+	onlyB := []diffItem{}
+	reordered := []diffItem{}
 	for i, id := range aList {
 		if !bSet[id] {
 			onlyA = append(onlyA, diffItem{PackageID: id, A: i, B: -1})
