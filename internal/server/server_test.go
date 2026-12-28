@@ -600,3 +600,45 @@ func TestUserRulesFragmentMergeAndRemove(t *testing.T) {
 		t.Errorf("empty rule should be deleted: %v", rulesMap)
 	}
 }
+
+func TestConcurrentAPIRequests(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	done := make(chan struct{})
+	errs := make(chan error, 8)
+	for i := 0; i < 4; i++ {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			for j := 0; j < 5; j++ {
+				if resp, _, _ := c.do("GET", "/api/state", nil, nil); resp.StatusCode != 200 {
+					errs <- errInvalidStatus{resp.StatusCode}
+					return
+				}
+				if resp, _, _ := c.do("GET", "/api/mods", nil, nil); resp.StatusCode != 200 {
+					errs <- errInvalidStatus{resp.StatusCode}
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		defer func() { done <- struct{}{} }()
+		for j := 0; j < 3; j++ {
+			c.do("POST", "/api/sort", map[string]any{}, nil)
+			c.do("POST", "/api/scan", map[string]any{}, nil)
+		}
+	}()
+	for i := 0; i < 5; i++ {
+		<-done
+	}
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent request failed: %v", err)
+	}
+}
+
+type errInvalidStatus struct{ code int }
+
+func (e errInvalidStatus) Error() string { return "status " + strconv.Itoa(e.code) }
