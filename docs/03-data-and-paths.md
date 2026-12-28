@@ -21,7 +21,7 @@
 先定位 Steam 根目录：
 
 - Linux：`~/.local/share/Steam`、`~/.steam/steam`、`~/.steam/root`、`~/.steam/debian-installation`、Snap 与 Flatpak 的 Steam 目录，环境变量 `STEAM_ROOT` 与 `XDG_DATA_HOME`。
-- Windows：`%ProgramFiles(x86)%\Steam`、`%ProgramFiles%\Steam`、`%USERPROFILE%\AppData\Local\Steam`，以及注册表 `HKLM`/`HKCU` 的 `SOFTWARE\Valve\Steam\InstallPath`（含 WOW6432Node）与 `HKCU\Software\Valve\Steam` 的 `SteamPath`（注册表读取未在开发机验证）。
+- Windows：`%ProgramFiles(x86)%\Steam`、`%ProgramFiles%\Steam`、`%USERPROFILE%\AppData\Local\Steam`，以及注册表 `HKLM`/`HKCU` 的 `SOFTWARE\Valve\Steam\InstallPath`（含 WOW6432Node）与 `HKCU\Software\Valve\Steam` 的 `SteamPath`；默认实现通过 `advapi32` 读取，开发机为 Linux 未实机验证。
 - macOS：`~/Library/Application Support/Steam`。
 
 再读 `<Steam 根>/steamapps/libraryfolders.vdf`，解析每个库项的 `path`，得到全部 Steam 库。同时兼容旧版只列出数字键路径的结构。某个库路径不存在或不可读时跳过，并记录原因。
@@ -33,7 +33,7 @@
 独立安装按下面的顺序探测，所有候选都必须包含可解析的 `Version.txt` 或已知的游戏可执行文件，macOS 的 `.app` 还要求存在 `Contents/`：
 
 - Heroic Games Launcher 的 GOG 安装记录：`installed.json` 里的 `install_path`（Linux 在 `~/.config/heroic/gog_store/`，Windows 在 `%USERPROFILE%\AppData\Roaming\heroic\gog_store\`）。
-- Windows 的 GOG Galaxy 注册表：`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` 下各子键的 `path`。
+- Windows 的 GOG Galaxy 注册表：`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` 下各子键的 `path`，按子键枚举读取，默认实现通过 `advapi32` 调用，开发机未实机验证。
 - 标准目录的有界浅层搜索：Linux `~/GOG Games`、`~/Games`；macOS `/Applications`、`~/Applications` 下名为 `RimWorld*.app` 的包；Windows `C:\GOG Games`、`%USERPROFILE%\GOG Games`、`%USERPROFILE%\Games`。
 - 常见默认路径兜底，如 Windows 的 `C:\Program Files (x86)\RimWorld`。
 
