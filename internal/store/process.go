@@ -67,6 +67,9 @@ func matchGameProcess(p ProcessInfo) bool {
 	return false
 }
 
+// MatchGameProcess 判断单个进程是否算作 RimWorld 正在运行（导出供测试使用）。
+func MatchGameProcess(p ProcessInfo) bool { return matchGameProcess(p) }
+
 // CheckGameProcess 检测游戏是否在运行。
 func CheckGameProcess(det *ProcessDetector) ProcessCheckResult {
 	if det == nil {
