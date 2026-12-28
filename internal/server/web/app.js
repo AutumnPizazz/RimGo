@@ -183,7 +183,14 @@ function render() {
 
 function renderModsPage() {
   const dirtyBanner = state.dirty ? `<div class="unsaved">当前有未保存的启用列表改动。</div>` : '';
-  const rows = state.active.map((id, idx) => renderActiveRow(id, idx)).join('') || '<div class="muted">启用列表为空。</div>';
+  const q = state.filter.trim().toLowerCase();
+  const visible = state.active.map((id, idx) => ({ id, idx })).filter(({ id }) => {
+    const m = activeEntry(id);
+    if (state.sourceFilter !== 'ALL' && (!m || m.source !== state.sourceFilter)) return false;
+    if (!q) return true;
+    return (m && (m.name || '').toLowerCase().includes(q)) || id.toLowerCase().includes(q);
+  });
+  const rows = visible.map(({ id, idx }) => renderActiveRow(id, idx)).join('') || `<div class="muted">${state.active.length ? '没有匹配的模组。' : '启用列表为空。'}</div>`;
   return `
     <h1>模组列表</h1>
     <div class="muted">按加载顺序排列，拖拽排序；改动先作为草稿，点“保存”才写入 ModsConfig.xml。</div>
@@ -215,6 +222,7 @@ function renderActiveRow(id, idx) {
   const diags = state.diagnostics.filter(d => (d.mods || []).some(x => normId(x) === key));
   const errCount = diags.filter(d => d.severity === 'error').length;
   const warnCount = diags.filter(d => d.severity === 'warning').length;
+  const diagTips = diags.map(d => d.message + (d.detail ? '：' + d.detail : '')).join('\n');
   const name = m ? (m.name || m.packageId) : id;
   const meta = m ? `${esc(m.author || '未知作者')} · ${esc(m.packageId)}` : '未找到对应模组目录';
   const tags = [];
@@ -226,8 +234,8 @@ function renderActiveRow(id, idx) {
   } else {
     tags.push('<span class="tag err">缺失</span>');
   }
-  if (errCount) tags.push(`<span class="tag err">错误 ${errCount}</span>`);
-  if (warnCount) tags.push(`<span class="tag warn">警告 ${warnCount}</span>`);
+  if (errCount) tags.push(`<span class="tag err" title="${esc(diagTips)}">错误 ${errCount}</span>`);
+  if (warnCount) tags.push(`<span class="tag warn" title="${esc(diagTips)}">警告 ${warnCount}</span>`);
   return `
     <div class="row" draggable="true" data-index="${idx}" data-id="${esc(id)}">
       <span class="grab" title="拖拽排序">⋮⋮</span>
@@ -767,6 +775,7 @@ function openDetail(id) {
         <div><span class="label">作者：</span>${esc(m.author || '')}</div>
         <div><span class="label">来源：</span>${esc(sourceLabel(m))} · ${esc(m.path || '')}</div>
         <div><span class="label">支持版本：</span>${m.hasSupportedVersions ? esc((m.supportedVersions || []).join(', ') || '无') : '未声明'}</div>
+        <div><span class="label">1.7 内容：</span>${m.hasLoadFolders ? (m.has17Content ? 'LoadFolders.xml 含 1.7 条目' : 'LoadFolders.xml 不含 1.7 条目') : '无 LoadFolders.xml（视为通用）'}</div>
         <div><span class="label">依赖：</span>${deps}</div>
         <div><span class="label">顺序规则：</span>后置 ${esc((m.loadAfter || []).join(', ') || '无')}；前置 ${esc((m.loadBefore || []).join(', ') || '无')}；强制后置 ${esc((m.forceLoadAfter || []).join(', ') || '无')}；强制前置 ${esc((m.forceLoadBefore || []).join(', ') || '无')}</div>
         <div><span class="label">不兼容：</span>${esc((m.incompatibleWith || []).join(', ') || '无')}</div>
