@@ -705,6 +705,9 @@ type profileUpdateRequest struct {
 	ActiveMods *[]string `json:"activeMods"`
 	Action     string    `json:"action"` // rename / duplicate / apply / update
 	NewName    string    `json:"newName"`
+	// 应用方案到 ModsConfig.xml 时的确认字段（与 /api/save 相同）。
+	ConfirmOfficial         bool `json:"confirmOfficial"`
+	ConfirmProcessUncertain bool `json:"confirmProcessUncertain"`
 }
 
 func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
@@ -791,6 +794,49 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"activeMods": p.ActiveMods, "profile": p})
+		case "write":
+			// 把方案直接写入 ModsConfig.xml：走与 /api/save 相同的安全写入流程，
+			// 备份原因记录为 before-restore。
+			p, err := store.LoadProfile(s.app, id)
+			if err != nil {
+				writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
+				return
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.config.Paths.UserDataDir == "" {
+				writeError(w, newAPIError(http.StatusConflict, "paths_not_configured", "尚未确定用户数据目录，无法写入 ModsConfig.xml", "请先在设置页填写用户数据目录"))
+				return
+			}
+			known := p.KnownExpansions
+			if len(known) == 0 {
+				known = officialExpansionIDs(s.scanResultModsLocked(), s.knownExpansions)
+			}
+			req := store.SaveRequest{
+				App:                     s.app,
+				ModsConfigPath:          store.ModsConfigPath(s.config.Paths.UserDataDir),
+				GameVersion:             s.configVersionLocked(),
+				Active:                  p.ActiveMods,
+				KnownExpansions:         known,
+				Mods:                    s.scanResultModsLocked(),
+				Reason:                  store.ReasonBeforeRestore,
+				ConfirmOfficial:         req.ConfirmOfficial,
+				ConfirmProcessUncertain: req.ConfirmProcessUncertain,
+				Process:                 s.Process,
+				KeepBackups:             s.config.BackupsToKeep,
+			}
+			out, err := store.SaveModsConfig(req)
+			if err != nil {
+				s.writeSaveError(w, err, out)
+				return
+			}
+			s.reloadModsConfigLocked()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"written":    true,
+				"backup":     out.Backup,
+				"activeMods": s.activeMods,
+				"profile":    p,
+			})
 		default:
 			writeError(w, newAPIError(http.StatusBadRequest, "invalid_action", "未知的方案动作", req.Action))
 		}

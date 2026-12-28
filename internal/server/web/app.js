@@ -552,7 +552,8 @@ function renderProfilesPage() {
         <div class="name">${esc(p.name)}</div>
         <div class="meta">${p.count} 个模组 · 更新于 ${esc(new Date(p.updatedAt).toLocaleString())}</div>
       </div>
-      <button class="small primary" data-profile-apply="${esc(p.id)}">应用</button>
+      <button class="small primary" data-profile-write="${esc(p.id)}">写入游戏</button>
+      <button class="small" data-profile-apply="${esc(p.id)}">载入草稿</button>
       <button class="small" data-profile-dup="${esc(p.id)}">复制</button>
       <button class="small" data-profile-rename="${esc(p.id)}">重命名</button>
       <a class="small" href="/api/profiles/${esc(p.id)}/export" download><button class="small">导出</button></a>
@@ -599,6 +600,34 @@ function bindProfilesPage() {
       toast(`已导入：${resp.result.activeMods.length} 个模组（${resp.result.format}）`, 'ok');
     } catch (err) { showError(err); }
   };
+  // 直接把方案写入 ModsConfig.xml，走安全写入流程（备份原因为 before-restore）。
+  $$('[data-profile-write]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.profileWrite;
+      const p = state.profiles.find(x => x.id === id);
+      const name = p ? p.name : id;
+      const ok = await confirmOrCancel('把方案“' + name + '”直接写入 ModsConfig.xml？\n当前配置会先自动备份（before-restore），未保存的草稿会被丢弃。', { title: '写入游戏', confirmLabel: '写入', danger: true });
+      if (!ok) return;
+      const confirmState = { action: 'write' };
+      for (let attempt = 0; attempt < 6; attempt++) {
+        try {
+          const resp = await api('/api/profiles/' + encodeURIComponent(id), { method: 'POST', body: confirmState });
+          setDirty(false);
+          await loadAll();
+          state.savedActive = (state.state.activeMods || resp.activeMods || []).slice();
+          state.active = state.savedActive.slice();
+          state.page = 'mods';
+          render();
+          toast('已按方案写入 ModsConfig.xml' + (resp.backup ? '，备份：' + resp.backup.name : ''), 'ok');
+          return;
+        } catch (e) {
+          const nextState = await handleSaveError(e, true);
+          if (!nextState) return;
+          Object.assign(confirmState, nextState);
+        }
+      }
+    };
+  });
   $$('[data-profile-apply]').forEach(btn => {
     btn.onclick = () => {
       const id = btn.dataset.profileApply;

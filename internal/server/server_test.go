@@ -770,3 +770,47 @@ func TestSaveConfirmReasons(t *testing.T) {
 		t.Fatalf("confirmed unparseable save: %d %v", resp.StatusCode, data)
 	}
 }
+
+func TestProfileWriteBackupReason(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	_, p, _ := c.do("POST", "/api/profiles", map[string]any{"name": "要写入的方案", "activeMods": []string{"ludeon.rimworld", "ludeon.rimworld.royalty", "brrainz.harmony"}}, nil)
+	id := p["id"].(string)
+
+	// 游戏运行中拒绝
+	s.Process = &store.ProcessDetector{ListProcesses: store.ListProcessNames("RimWorld")}
+	resp, data, _ := c.do("POST", "/api/profiles/"+id, map[string]any{"action": "write"}, nil)
+	if resp.StatusCode != 409 || data["code"] != "game_running" {
+		t.Fatalf("write while running: %d %v", resp.StatusCode, data)
+	}
+	s.Process = &store.ProcessDetector{ListProcesses: store.ListProcessNames("bash")}
+	// 正常写入
+	resp, data, _ = c.do("POST", "/api/profiles/"+id, map[string]any{"action": "write"}, nil)
+	if resp.StatusCode != 200 || data["written"] != true {
+		t.Fatalf("profile write: %d %v", resp.StatusCode, data)
+	}
+	backups, err := store.ListBackups(s.app)
+	if err != nil || len(backups) != 1 || backups[0].Reason != store.ReasonBeforeRestore {
+		t.Fatalf("backups = %+v err=%v", backups, err)
+	}
+	// state 的 activeMods 更新为方案内容
+	_, state, _ := c.do("GET", "/api/state", nil, nil)
+	if got := strings.Join(toStrings(state["activeMods"]), ","); got != "ludeon.rimworld,ludeon.rimworld.royalty,brrainz.harmony" {
+		t.Errorf("active after write = %s", got)
+	}
+	// 写入过程中 ModsConfig.xml 的 version 和 knownExpansions 保留
+	mc, err := rimworld.ReadModsConfig(store.ModsConfigPath(f.userData))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mc.Version != "1.7.5000 rev1275" || len(mc.KnownExpansions) != 1 {
+		t.Errorf("metadata lost: %+v", mc)
+	}
+	// 不存在的方案
+	resp, data, _ = c.do("POST", "/api/profiles/no-such", map[string]any{"action": "write"}, nil)
+	if resp.StatusCode != 404 {
+		t.Errorf("missing profile write: %d %v", resp.StatusCode, data)
+	}
+}
