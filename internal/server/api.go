@@ -1070,7 +1070,11 @@ func (s *Server) handleCommunityRulesUpdate(w http.ResponseWriter, r *http.Reque
 		writeError(w, newAPIError(http.StatusBadRequest, "invalid_url", "只接受 http(s) 地址", url))
 		return
 	}
-	data, err := fetchURL(url)
+	downloader := fetchURL
+	if s.Downloader != nil {
+		downloader = s.Downloader
+	}
+	data, err := downloader(url)
 	if err != nil {
 		// 下载失败保留旧缓存
 		writeError(w, newAPIError(http.StatusBadGateway, "download_failed", "下载社区规则失败，已保留旧缓存", err.Error()))

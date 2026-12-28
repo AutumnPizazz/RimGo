@@ -40,6 +40,8 @@ type Server struct {
 	quit func()
 	// Process 是可注入的进程检测器。
 	Process *store.ProcessDetector
+	// Downloader 可替换社区规则下载实现（测试注入）。
+	Downloader func(url string) ([]byte, error)
 }
 
 // Options 是创建 Server 的选项。
