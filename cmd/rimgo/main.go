@@ -20,7 +20,8 @@ import (
 	"rimgo/internal/store"
 )
 
-const appVersion = "0.1.0-dev"
+// version 由构建时通过 -ldflags "-X main.version=..." 注入。
+var version = "0.1.0-dev"
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:0", "监听地址；默认 127.0.0.1:0 由系统分配空闲端口")
@@ -30,7 +31,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("rimgo %s\n", appVersion)
+		fmt.Printf("rimgo %s\n", version)
 		return
 	}
 
@@ -84,7 +85,7 @@ func run(addr string, noBrowser bool, dataDir string) error {
 		os.Exit(0)
 	})
 
-	fmt.Printf("RimGo %s 已启动: %s\n", appVersion, url)
+	fmt.Printf("RimGo %s 已启动: %s\n", version, url)
 	fmt.Println("按 Ctrl+C 退出。")
 	if !noBrowser {
 		if err := openBrowser(url); err != nil {

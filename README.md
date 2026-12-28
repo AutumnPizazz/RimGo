@@ -27,6 +27,9 @@ go build -o rimgo ./cmd/rimgo
 ./rimgo -addr 127.0.0.1:8080 # 固定端口
 ./rimgo -data-dir ./data     # 覆盖应用数据目录
 ./rimgo -version
+
+# 交叉编译三平台产物到 dist/
+./scripts/build.sh v0.1.0
 ```
 
 默认监听 `127.0.0.1:0`（系统分配空闲端口），服务只监听环回地址。
@@ -47,3 +50,4 @@ go test ./...
 - `internal/sort`：规则合并、分层、拓扑排序、加权破环与顺序诊断
 - `internal/store`：应用配置、方案、备份、游戏进程检测与安全写入
 - `internal/server`：JSON API、本地服务防护与内嵌 WebUI
+- `scripts/build.sh`：交叉编译三平台产物与校验和
