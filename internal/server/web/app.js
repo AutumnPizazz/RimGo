@@ -1125,6 +1125,12 @@ async function handleSaveError(e, isSave) {
     message = '保存前校验发现配置的游戏 Data/ 下官方内容识别不全。\n当前列表里已启用的官方模块不会被自动补回，本地或工坊里的同 packageId 模组也不能替代官方内容。\n\n' + (e.officialCheck && e.officialCheck.detail ? e.officialCheck.detail : (e.detail || ''));
     confirmLabel = '仍然保存';
     next = { confirmOfficial: true };
+  } else if (reason === 'diagnostics_error') {
+    title = '存在诊断错误';
+    const list = (e.diagnostics || []).map(d => '· ' + d.message).join('\n');
+    message = '当前启用列表存在 ' + ((e.diagnostics || []).length) + ' 个错误，写入后游戏可能报错或坏档：\n' + list + '\n\n仍然保存吗？';
+    confirmLabel = '仍然保存';
+    next = { confirmDiagnosticsError: true };
   } else if (reason === 'process_uncertain') {
     title = '无法确认游戏是否在运行';
     message = '检测游戏进程失败，无法确认 RimWorld 是否正在运行。\n游戏退出时会用内存里的列表覆盖 ModsConfig.xml。\n\n' + (e.detail || '') + '\n\n仍然保存吗？';

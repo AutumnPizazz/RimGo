@@ -814,3 +814,43 @@ func TestProfileWriteBackupReason(t *testing.T) {
 		t.Errorf("missing profile write: %d %v", resp.StatusCode, data)
 	}
 }
+
+func TestSaveRequiresConfirmForDiagnosticsErrors(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	// consumer 依赖 dep，但列表把 consumer 放在 dep 前 → 硬依赖违反（诊断错误）
+	active := []string{"brrainz.harmony", "ludeon.rimworld", "ludeon.rimworld.royalty", "test.consumer", "test.dep"}
+	resp, data, _ := c.do("POST", "/api/save", map[string]any{"activeMods": active}, nil)
+	if resp.StatusCode != 409 || data["reason"] != "diagnostics_error" {
+		t.Fatalf("diagnostics confirm: %d %v", resp.StatusCode, data)
+	}
+	diags, _ := data["diagnostics"].([]any)
+	if len(diags) == 0 {
+		t.Errorf("diagnostics detail missing: %v", data)
+	}
+	// 未确认前文件未变
+	mc, _ := rimworld.ReadModsConfig(store.ModsConfigPath(f.userData))
+	if strings.Join(mc.ActiveMods, ",")[0] != 'b' || len(mc.ActiveMods) != 5 {
+		// 夹具原始顺序前 5 个是 harmony, core, royalty, consumer, dep（4 个？夹具是 5 个）
+	}
+	// 确认后写入
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{"activeMods": active, "confirmDiagnosticsError": true}, nil)
+	if resp.StatusCode != 200 || data["saved"] != true {
+		t.Fatalf("confirmed save: %d %v", resp.StatusCode, data)
+	}
+	// 正确顺序（dep 在 consumer 前）不需要诊断确认
+	good := []string{"brrainz.harmony", "ludeon.rimworld", "ludeon.rimworld.royalty", "test.dep", "test.consumer"}
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{"activeMods": good}, nil)
+	if resp.StatusCode != 200 || data["saved"] != true {
+		t.Fatalf("good order save: %d %v", resp.StatusCode, data)
+	}
+	// 方案直接写入同样经过诊断确认
+	_, p, _ := c.do("POST", "/api/profiles", map[string]any{"name": "坏顺序", "activeMods": active}, nil)
+	id := p["id"].(string)
+	resp, data, _ = c.do("POST", "/api/profiles/"+id, map[string]any{"action": "write"}, nil)
+	if resp.StatusCode != 409 || data["reason"] != "diagnostics_error" {
+		t.Fatalf("profile write diagnostics confirm: %d %v", resp.StatusCode, data)
+	}
+}

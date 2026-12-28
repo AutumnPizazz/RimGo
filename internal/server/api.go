@@ -539,12 +539,37 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
+// checkDiagnosticsForWriteLocked 检查待写入的启用列表是否存在错误级诊断。
+// 存在时写出 need_confirm（reason=diagnostics_error）并返回 true，调用方应直接返回。
+func (s *Server) checkDiagnosticsForWriteLocked(w http.ResponseWriter, active []string) bool {
+	diags := s.diagnosticsForLocked(active)
+	var errors []rimworld.Diagnostic
+	for _, d := range diags {
+		if d.Severity == rimworld.SeverityError {
+			errors = append(errors, d)
+		}
+	}
+	if len(errors) == 0 {
+		return false
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"code":        "need_confirm",
+		"reason":      "diagnostics_error",
+		"message":     "需要确认后才能继续",
+		"detail":      fmt.Sprintf("当前列表存在 %d 个诊断错误", len(errors)),
+		"diagnostics": errors,
+	})
+	return true
+}
+
 type saveRequestPayload struct {
 	Active                  []string `json:"activeMods"`
 	ConfirmOfficial         bool     `json:"confirmOfficial"`
 	ConfirmProcessUncertain bool     `json:"confirmProcessUncertain"`
 	ConfirmCreate           bool     `json:"confirmCreate"`
-	Reason                  string   `json:"reason"`
+	// ConfirmDiagnosticsError 表示用户已看过草稿存在的诊断错误，仍要写入。
+	ConfirmDiagnosticsError bool   `json:"confirmDiagnosticsError"`
+	Reason                  string `json:"reason"`
 }
 
 func (s *Server) saveReqLocked(p saveRequestPayload) store.SaveRequest {
@@ -595,6 +620,12 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 	if s.config.Paths.UserDataDir == "" {
 		writeError(w, newAPIError(http.StatusConflict, "paths_not_configured", "尚未确定用户数据目录，无法写入 ModsConfig.xml", "请先在设置页填写用户数据目录"))
 		return
+	}
+	// 写回前先过一遍诊断：有错误级发现时要求用户二次确认（软警告不拦截）。
+	if !p.ConfirmDiagnosticsError {
+		if blocked := s.checkDiagnosticsForWriteLocked(w, p.Active); blocked {
+			return
+		}
 	}
 	req := s.saveReqLocked(p)
 	out, err := store.SaveModsConfig(req)
@@ -708,6 +739,7 @@ type profileUpdateRequest struct {
 	// 应用方案到 ModsConfig.xml 时的确认字段（与 /api/save 相同）。
 	ConfirmOfficial         bool `json:"confirmOfficial"`
 	ConfirmProcessUncertain bool `json:"confirmProcessUncertain"`
+	ConfirmDiagnosticsError bool `json:"confirmDiagnosticsError"`
 }
 
 func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
@@ -807,6 +839,11 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 			if s.config.Paths.UserDataDir == "" {
 				writeError(w, newAPIError(http.StatusConflict, "paths_not_configured", "尚未确定用户数据目录，无法写入 ModsConfig.xml", "请先在设置页填写用户数据目录"))
 				return
+			}
+			if !req.ConfirmDiagnosticsError {
+				if blocked := s.checkDiagnosticsForWriteLocked(w, p.ActiveMods); blocked {
+					return
+				}
 			}
 			known := p.KnownExpansions
 			if len(known) == 0 {
