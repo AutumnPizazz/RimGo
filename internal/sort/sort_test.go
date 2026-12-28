@@ -387,3 +387,53 @@ func TestMergeUserRuleAndRemove(t *testing.T) {
 		t.Errorf("fragment = %+v", frag)
 	}
 }
+
+func TestCommunityLoadTopAndBottomRouting(t *testing.T) {
+	mods := []*rimworld.Mod{
+		mod("a.top", nil),
+		mod("b.bottom", nil),
+		mod("c.normal", nil),
+	}
+	community, err := ParseCommunityRules([]byte(`{"rules":{
+		"a.top":{"loadTop":{"value":true,"comment":"置顶"}},
+		"b.bottom":{"loadBottom":{"value":true,"comment":"置底"}}
+	}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := DefaultRuleSettings()
+	settings.CommunityEnabled = true
+	res := SortWithOptions([]string{"b.bottom", "c.normal", "a.top"}, mods, settings, WithCommunityRules(community))
+	if got := ids(res.Order); got != "a.top,c.normal,b.bottom" {
+		t.Errorf("order = %s", got)
+	}
+	if got := ids(res.AppliedTiers.Tier1); got != "a.top" {
+		t.Errorf("tier1 = %s", got)
+	}
+	if got := ids(res.AppliedTiers.Tier3); got != "b.bottom" {
+		t.Errorf("tier3 = %s", got)
+	}
+	// 禁用该模组的社区规则后，置顶/置底路由不再生效，回到输入顺序（都在 tier2）
+	settings.DisabledCommunity = map[string]bool{"a.top": true, "b.bottom": true}
+	res = SortWithOptions([]string{"b.bottom", "c.normal", "a.top"}, mods, settings, WithCommunityRules(community))
+	if got := ids(res.Order); got != "b.bottom,c.normal,a.top" {
+		t.Errorf("disabled order = %s", got)
+	}
+	if len(res.AppliedTiers.Tier1) != 0 || len(res.AppliedTiers.Tier3) != 0 {
+		t.Errorf("tiers should be empty: %+v", res.AppliedTiers)
+	}
+}
+
+func TestUserLoadTopOverridesCommunityBottom(t *testing.T) {
+	mods := []*rimworld.Mod{mod("x", nil), mod("y", nil)}
+	community, _ := ParseCommunityRules([]byte(`{"rules":{"x":{"loadBottom":{"value":true}}}}`))
+	userRules, _ := ParseUserRules([]byte(`{"x":{"loadTop":{"value":true}}}`))
+	settings := DefaultRuleSettings()
+	settings.CommunityEnabled = true
+	col := &Collector{Mods: mods, Active: []string{"y", "x"}, Community: community, User: userRules, Settings: settings}
+	rules := col.Collect()
+	// 用户优先级高于社区：x 应被路由到 top 而不是 bottom
+	if !rules["x"].Top || rules["x"].Bottom {
+		t.Errorf("x rules = %+v", rules["x"])
+	}
+}
