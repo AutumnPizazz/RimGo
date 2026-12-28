@@ -854,3 +854,30 @@ func TestSaveRequiresConfirmForDiagnosticsErrors(t *testing.T) {
 		t.Fatalf("profile write diagnostics confirm: %d %v", resp.StatusCode, data)
 	}
 }
+
+func TestRememberLastProfile(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+	_, p, _ := c.do("POST", "/api/profiles", map[string]any{"name": "最近使用", "activeMods": []string{"brrainz.harmony", "ludeon.rimworld"}}, nil)
+	id := p["id"].(string)
+	// 载入草稿后记录 lastProfile
+	c.do("POST", "/api/profiles/"+id, map[string]any{"action": "apply"}, nil)
+	_, state, _ := c.do("GET", "/api/state", nil, nil)
+	if state["lastProfile"] != id {
+		t.Errorf("lastProfile after apply = %v, want %s", state["lastProfile"], id)
+	}
+	// 持久化到 config.json
+	cfg, _, err := store.LoadConfig(s.app.ConfigFile())
+	if err != nil || cfg.LastProfile != id {
+		t.Errorf("config lastProfile = %q err=%v", cfg.LastProfile, err)
+	}
+	// 重启后仍在
+	s2 := newTestServer(t, f)
+	c2 := newClient(t, s2)
+	_, state2, _ := c2.do("GET", "/api/state", nil, nil)
+	if state2["lastProfile"] != id {
+		t.Errorf("lastProfile after restart = %v", state2["lastProfile"])
+	}
+}

@@ -77,6 +77,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"notes":              s.probeNotesLocked(),
 		"probe":              s.probeCandidatesLocked(),
 		"dataDir":            s.app.DataDir,
+		"lastProfile":        s.config.LastProfile,
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -543,13 +544,7 @@ func equalStrings(a, b []string) bool {
 // checkDiagnosticsForWriteLocked 检查待写入的启用列表是否存在错误级诊断。
 // 存在时写出 need_confirm（reason=diagnostics_error）并返回 true，调用方应直接返回。
 func (s *Server) checkDiagnosticsForWriteLocked(w http.ResponseWriter, active []string) bool {
-	diags := s.diagnosticsForLocked(active)
-	var errors []rimworld.Diagnostic
-	for _, d := range diags {
-		if d.Severity == rimworld.SeverityError {
-			errors = append(errors, d)
-		}
-	}
+	errors := s.errorDiagnosticsLocked(active)
 	if len(errors) == 0 {
 		return false
 	}
@@ -652,29 +647,38 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) writeSaveError(w http.ResponseWriter, err error, out *store.SaveOutcome) {
+	status, payload := saveErrorResponse(err, out)
+	writeJSON(w, status, payload)
+}
+
+// saveErrorResponse 把保存/恢复错误转成统一的 HTTP 状态码与响应体。
+func saveErrorResponse(err error, out *store.SaveOutcome) (int, map[string]any) {
 	switch {
 	case errors.Is(err, store.ErrGameRunning):
-		writeError(w, newAPIError(http.StatusConflict, "game_running", err.Error(), ""))
+		return http.StatusConflict, map[string]any{
+			"code": "game_running", "message": err.Error(),
+		}
 	case errors.Is(err, store.ErrNeedConfirm):
 		reason := ""
 		var ce *store.ConfirmError
 		if errors.As(err, &ce) {
 			reason = string(ce.Reason)
 		}
-		detail := err.Error()
 		payload := map[string]any{
 			"code":    "need_confirm",
 			"reason":  reason,
 			"message": "需要确认后才能继续",
-			"detail":  detail,
+			"detail":  err.Error(),
 		}
 		if out != nil {
 			payload["officialCheck"] = out.OfficialCheck
 			payload["processUncertain"] = out.ProcessUncertain
 		}
-		writeJSON(w, http.StatusConflict, payload)
+		return http.StatusConflict, payload
 	default:
-		writeError(w, newAPIError(http.StatusInternalServerError, "save_failed", "保存 ModsConfig.xml 失败", err.Error()))
+		return http.StatusInternalServerError, map[string]any{
+			"code": "save_failed", "message": "保存 ModsConfig.xml 失败", "detail": err.Error(),
+		}
 	}
 }
 
@@ -826,6 +830,7 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 				writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
 				return
 			}
+			s.rememberProfile(id)
 			writeJSON(w, http.StatusOK, map[string]any{"activeMods": p.ActiveMods, "profile": p})
 		case "write":
 			// 把方案直接写入 ModsConfig.xml：走与 /api/save 相同的安全写入流程，
@@ -835,46 +840,11 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 				writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
 				return
 			}
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if s.config.Paths.UserDataDir == "" {
-				writeError(w, newAPIError(http.StatusConflict, "paths_not_configured", "尚未确定用户数据目录，无法写入 ModsConfig.xml", "请先在设置页填写用户数据目录"))
-				return
+			status, payload := s.writeProfileToGame(p, req)
+			if status == http.StatusOK {
+				s.rememberProfile(id)
 			}
-			if !req.ConfirmDiagnosticsError {
-				if blocked := s.checkDiagnosticsForWriteLocked(w, p.ActiveMods); blocked {
-					return
-				}
-			}
-			known := p.KnownExpansions
-			if len(known) == 0 {
-				known = officialExpansionIDs(s.scanResultModsLocked(), s.knownExpansions)
-			}
-			req := store.SaveRequest{
-				App:                     s.app,
-				ModsConfigPath:          store.ModsConfigPath(s.config.Paths.UserDataDir),
-				GameVersion:             s.configVersionLocked(),
-				Active:                  p.ActiveMods,
-				KnownExpansions:         known,
-				Mods:                    s.scanResultModsLocked(),
-				Reason:                  store.ReasonBeforeRestore,
-				ConfirmOfficial:         req.ConfirmOfficial,
-				ConfirmProcessUncertain: req.ConfirmProcessUncertain,
-				Process:                 s.Process,
-				KeepBackups:             s.config.BackupsToKeep,
-			}
-			out, err := store.SaveModsConfig(req)
-			if err != nil {
-				s.writeSaveError(w, err, out)
-				return
-			}
-			s.reloadModsConfigLocked()
-			writeJSON(w, http.StatusOK, map[string]any{
-				"written":    true,
-				"backup":     out.Backup,
-				"activeMods": s.activeMods,
-				"profile":    p,
-			})
+			writeJSON(w, status, payload)
 		default:
 			writeError(w, newAPIError(http.StatusBadRequest, "invalid_action", "未知的方案动作", req.Action))
 		}
@@ -891,6 +861,87 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, newAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "不支持的请求方法", r.Method))
 	}
+}
+
+// writeProfileToGame 在持锁状态下把方案写入 ModsConfig.xml，返回 HTTP 状态码与响应体。
+func (s *Server) writeProfileToGame(p *store.Profile, req profileUpdateRequest) (int, map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.config.Paths.UserDataDir == "" {
+		return http.StatusConflict, map[string]any{
+			"code": "paths_not_configured", "message": "尚未确定用户数据目录，无法写入 ModsConfig.xml", "detail": "请先在设置页填写用户数据目录",
+		}
+	}
+	if !req.ConfirmDiagnosticsError {
+		if diags := s.errorDiagnosticsLocked(p.ActiveMods); len(diags) > 0 {
+			return http.StatusConflict, map[string]any{
+				"code":        "need_confirm",
+				"reason":      "diagnostics_error",
+				"message":     "需要确认后才能继续",
+				"detail":      fmt.Sprintf("当前列表存在 %d 个诊断错误", len(diags)),
+				"diagnostics": diags,
+			}
+		}
+	}
+	known := p.KnownExpansions
+	if len(known) == 0 {
+		known = officialExpansionIDs(s.scanResultModsLocked(), s.knownExpansions)
+	}
+	saveReq := store.SaveRequest{
+		App:                     s.app,
+		ModsConfigPath:          store.ModsConfigPath(s.config.Paths.UserDataDir),
+		GameVersion:             s.configVersionLocked(),
+		Active:                  p.ActiveMods,
+		KnownExpansions:         known,
+		Mods:                    s.scanResultModsLocked(),
+		Reason:                  store.ReasonBeforeRestore,
+		ConfirmOfficial:         req.ConfirmOfficial,
+		ConfirmProcessUncertain: req.ConfirmProcessUncertain,
+		Process:                 s.Process,
+		KeepBackups:             s.config.BackupsToKeep,
+	}
+	out, err := store.SaveModsConfig(saveReq)
+	if err != nil {
+		return saveErrorResponse(err, out)
+	}
+	s.reloadModsConfigLocked()
+	return http.StatusOK, map[string]any{
+		"written":    true,
+		"backup":     out.Backup,
+		"activeMods": s.activeMods,
+		"profile":    p,
+	}
+}
+
+// errorDiagnosticsLocked 返回启用列表中的错误级诊断。
+func (s *Server) errorDiagnosticsLocked(active []string) []rimworld.Diagnostic {
+	var errors []rimworld.Diagnostic
+	for _, d := range s.diagnosticsForLocked(active) {
+		if d.Severity == rimworld.SeverityError {
+			errors = append(errors, d)
+		}
+	}
+	return errors
+}
+
+// rememberProfile 在未持锁时记录最近打开/写入的方案 ID。
+func (s *Server) rememberProfile(id string) {
+	s.mu.Lock()
+	changed := s.rememberProfileLocked(id)
+	cfg := s.config
+	s.mu.Unlock()
+	if changed {
+		_ = store.SaveConfig(s.app.ConfigFile(), cfg)
+	}
+}
+
+// rememberProfileLocked 更新内存里的 LastProfile，返回是否发生变化。调用方需持有写锁或独占。
+func (s *Server) rememberProfileLocked(id string) bool {
+	if s.config.LastProfile == id {
+		return false
+	}
+	s.config.LastProfile = id
+	return true
 }
 
 func (s *Server) handleProfileImport(w http.ResponseWriter, r *http.Request) {
