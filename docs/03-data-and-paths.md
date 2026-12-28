@@ -20,8 +20,8 @@
 
 先定位 Steam 根目录：
 
-- Linux：`~/.local/share/Steam`、`~/.steam/steam`，以及环境变量 `STEAM_ROOT`。
-- Windows：`%ProgramFiles(x86)%\Steam`、`%ProgramFiles%\Steam`，以及注册表 `HKCU\Software\Valve\Steam` 的 `SteamPath`（注册表读取未在开发机验证）。
+- Linux：`~/.local/share/Steam`、`~/.steam/steam`、`~/.steam/root`、`~/.steam/debian-installation`、Snap 与 Flatpak 的 Steam 目录，环境变量 `STEAM_ROOT` 与 `XDG_DATA_HOME`。
+- Windows：`%ProgramFiles(x86)%\Steam`、`%ProgramFiles%\Steam`、`%USERPROFILE%\AppData\Local\Steam`，以及注册表 `HKLM`/`HKCU` 的 `SOFTWARE\Valve\Steam\InstallPath`（含 WOW6432Node）与 `HKCU\Software\Valve\Steam` 的 `SteamPath`（注册表读取未在开发机验证）。
 - macOS：`~/Library/Application Support/Steam`。
 
 再读 `<Steam 根>/steamapps/libraryfolders.vdf`，解析每个库项的 `path`，得到全部 Steam 库。同时兼容旧版只列出数字键路径的结构。某个库路径不存在或不可读时跳过，并记录原因。
@@ -51,7 +51,7 @@
 
 按平台列出候选，逐一检查 `Config/ModsConfig.xml` 是否存在，取第一个命中的；都不命中时取第一个存在的候选目录，并在诊断里提示找不到 `ModsConfig.xml`。
 
-- Linux：`~/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/`，其次 `~/.config/unity3d/Ludeon Studios/RimWorld/`，以及每个 Steam 库的 Proton 前缀 `<Steam 库>/steamapps/compatdata/294100/pfx/drive_c/users/steamuser/AppData/LocalLow/Ludeon Studios/RimWorld by Ludeon Studios/`。
+- Linux：`~/.config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/`，其次 `~/.config/unity3d/Ludeon Studios/RimWorld/`、Flatpak 的 `~/.var/app/com.valvesoftware.Steam/config/unity3d/Ludeon Studios/RimWorld by Ludeon Studios/`，以及每个 Steam 库的 Proton 前缀 `<Steam 库>/steamapps/compatdata/294100/pfx/drive_c/users/steamuser/AppData/LocalLow/Ludeon Studios/RimWorld by Ludeon Studios/`。
 - Windows：`%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld by Ludeon Studios\`，其次 `%USERPROFILE%\AppData\LocalLow\Ludeon Studios\RimWorld\`。
 - macOS：1.7 的路径出现了 `~/Library/Application Support/Ludeon Studios/RimWorld/`，旧版是 `~/Library/Application Support/RimWorld/`，两个都作为候选，以是否存在 `Config/ModsConfig.xml` 为准。
 
