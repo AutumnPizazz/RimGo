@@ -57,6 +57,8 @@
 扫描一个模组时只关心元数据，不索引 `Defs/` 和贴图：
 
 - 模组根目录下必须有 `About/About.xml`（游戏本体是 `Data/<模块>/About/About.xml`）。
+- 只有 `About/About.xml.disabled` 时仍算作已安装模组，标记为“物理禁用”：照常解析其中的元数据，但视作未启用。第一版不提供改名为 `.disabled` 的物理切换，启用和停用只通过 `ModsConfig.xml` 的 `activeMods` 表达。
+- 官方模块缺失 `About.xml` 时，回退读取 `<游戏目录>/Data/Core/Defs/Misc/ExpansionDefs/ExpansionDefs.xml`：按 `linkedMod` 取 packageId，按 `label` 和 `description` 取名称和描述。
 - `About/Preview.png` 作为缩略图。
 - 根目录可能有 `LoadFolders.xml`，记录哪些子目录在哪个版本加载；第一版只读其中与 1.7 相关的条目，用于判断模组是否包含当前版本内容，不展开文件级覆盖计算。
 - 工坊模组的目录名是工坊 ID（数字字符串），记录为 `workshopId`。
@@ -104,14 +106,16 @@
 - `version` 与 `knownExpansions` 必须原样保留，不能删。早期版本的外部管理器出现过写回时丢掉这两个节点、导致游戏启动后把拥有的 DLC 全部追加到列表末尾的问题。
 - `activeMods` 保留每个 ID 的原始大小写，比较时忽略大小写。写入时只替换该节点内容，其余节点原样写回。
 - 写出的 XML 用 4 空格缩进和 `<?xml version="1.0" encoding="UTF-8"?>`，保持可读，但游戏能读即可。UTF-8 无 BOM。
+- 启用列表里找不到对应模组目录的 ID 原样保留，不自动删除，只在诊断中报告 `missing_mod`；多个模组使用同一 packageId 时只报告 `duplicate_package_id`，排序和保存都不自动取舍。
 - 游戏进程退出时会覆盖 `ModsConfig.xml`，所以写入前检测游戏是否运行，见 `05-safe-writes.md`。
 
 ## 应用数据目录
 
 ```
 <应用数据目录>/
-  config.json          路径设置、端口、界面语言、上次打开的方案
+  config.json          路径设置、上次使用的端口、界面语言、上次打开的方案
   profiles/<id>.json   保存的配置方案（启用列表和元数据）
+  rules/user.json      用户规则，按 packageId 小写索引
   backups/<时间>-<原因>.xml   ModsConfig.xml 原样副本，保留最近 N 份
   cache/mods.json      扫描结果缓存，带每个目录的 mtime
   cache/communityRules.json  手动下载的社区规则库缓存
