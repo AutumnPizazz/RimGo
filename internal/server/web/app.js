@@ -667,11 +667,19 @@ function renderSettingsPage() {
   const p = st.paths || {};
   const src = p.sources || {};
   const manual = p.manual || {};
-  const fld = (key, label) => `
+  const probe = st.probe || {};
+  const candidatesFor = (list, inputId) => {
+    if (!list || list.length <= 1) return '';
+    return `<div class="note">候选：${list.map(c =>
+      `<a href="#" data-fill="${esc(inputId)}" data-val="${esc(c.path)}">${esc(c.path)}</a> <span class="note">（${esc(c.detail)}）</span>`
+    ).join('；')}</div>`;
+  };
+  const fld = (key, label, candidates) => `
     <div class="label">${label}</div>
     <div>
       <input type="text" id="path_${key}" value="${esc(p[key] || '')}">
       <div class="note">来源：${esc(src[key] || '未探测')}${manual[key] ? '（手动填写，优先于探测）' : ''}</div>
+      ${candidatesFor(candidates, 'path_' + key)}
     </div>`;
   const workshopDirList = (p.workshopDirs || []).map(d => `<div class="note">${esc(d)}</div>`).join('') || '<span class="muted">未探测到工坊目录</span>';
   const c = state.community || {};
@@ -683,11 +691,11 @@ function renderSettingsPage() {
     <h2>路径</h2>
     <div class="panel">
       <div class="kv">
-        ${fld('gameDir', '游戏目录')}
-        ${fld('localModsDir', '本地模组目录')}
-        ${fld('userDataDir', '用户数据目录')}
+        ${fld('gameDir', '游戏目录', probe.gameDirs)}
+        ${fld('localModsDir', '本地模组目录', probe.localModDirs)}
+        ${fld('userDataDir', '用户数据目录', probe.userDataDirs)}
         <div class="label">工坊目录</div>
-        <div>${workshopDirList}</div>
+        <div>${workshopDirList}${(probe.workshopDirs || []).length > 1 ? `<div class="note">候选（${probe.workshopDirs.length}）：${probe.workshopDirs.map(c => esc(c.path)).join('；')}</div>` : ''}</div>
       </div>
       <div class="toolbar">
         ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
@@ -736,6 +744,16 @@ function renderSettingsPage() {
 }
 
 function bindSettingsPage() {
+  $$('[data-fill]').forEach(a => {
+    a.onclick = (e) => {
+      e.preventDefault();
+      const input = document.getElementById(a.dataset.fill);
+      if (input) {
+        input.value = a.dataset.val;
+        input.focus();
+      }
+    };
+  });
   const confirmBtn = $('#confirmFirstRunBtn');
   if (confirmBtn) confirmBtn.onclick = async () => {
     const paths = {

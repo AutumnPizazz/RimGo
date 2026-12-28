@@ -75,6 +75,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		},
 		"ruleSourcePriority": s.config.RuleSourcePriority,
 		"notes":              s.probeNotesLocked(),
+		"probe":              s.probeCandidatesLocked(),
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -1232,4 +1233,27 @@ func (s *Server) probeNotesLocked() []string {
 		return nil
 	}
 	return s.probe.Notes
+}
+
+// probeCandidatesLocked 返回探测命中的全部候选路径与依据，供设置页展示候选列表。
+func (s *Server) probeCandidatesLocked() map[string]any {
+	if s.probe == nil {
+		return nil
+	}
+	convert := func(list []scan.Source) []map[string]string {
+		out := make([]map[string]string, 0, len(list))
+		for _, src := range list {
+			out = append(out, map[string]string{"path": src.Path, "detail": src.Detail})
+		}
+		return out
+	}
+	return map[string]any{
+		"steamRoots":   convert(s.probe.SteamRoots),
+		"steamLibs":    convert(s.probe.SteamLibs),
+		"gameDirs":     convert(s.probe.GameDirs),
+		"localModDirs": convert(s.probe.LocalModDirs),
+		"workshopDirs": convert(s.probe.WorkshopDirs),
+		"userDataDirs": convert(s.probe.UserDataDirs),
+		"notes":        s.probe.Notes,
+	}
 }

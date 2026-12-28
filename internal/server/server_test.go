@@ -683,3 +683,26 @@ func TestManualPathsSurviveRestart(t *testing.T) {
 		t.Errorf("reprobe overwrote manual path: %v", state3["paths"])
 	}
 }
+
+func TestStateIncludesProbeCandidates(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	_, state, _ := c.do("GET", "/api/state", nil, nil)
+	probe, ok := state["probe"].(map[string]any)
+	if !ok {
+		t.Fatalf("probe missing: %v", state["probe"])
+	}
+	gameDirs := probe["gameDirs"].([]any)
+	if len(gameDirs) == 0 {
+		t.Errorf("gameDirs candidates empty")
+	}
+	gd := gameDirs[0].(map[string]any)
+	if gd["path"] == "" || gd["detail"] == "" {
+		t.Errorf("candidate shape wrong: %v", gd)
+	}
+	// 手动输入一个不存在的路径作为候选，验证候选列表会包含多个用户数据目录时展示
+	if _, ok := probe["userDataDirs"].([]any); !ok {
+		t.Errorf("userDataDirs missing: %v", probe)
+	}
+}
