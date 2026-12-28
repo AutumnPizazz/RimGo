@@ -96,8 +96,9 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.probe = scan.Probe(s.env)
-	// 重新探测不覆盖用户手动填写的路径。
+	// 重新探测不覆盖用户手动填写的路径，也不在这里持久化（首次启动确认时才写入配置）。
 	s.mergeProbeResultsLocked()
+	s.scanAndLoad()
 	writeJSON(w, http.StatusOK, s.probeViewLocked())
 }
 
@@ -437,7 +438,6 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 			}
 		case "incompatible":
 			v.Suggestion = "停用其中一个模组"
-			v.SuggestMods = append([]string(nil), d.Mods...)
 		case "load_order_violation", "unresolvable_order":
 			v.Suggestion = "应用推荐顺序"
 		case "missing_mod":
@@ -577,6 +577,10 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.config.Paths.UserDataDir == "" {
+		writeError(w, newAPIError(http.StatusConflict, "paths_not_configured", "尚未确定用户数据目录，无法写入 ModsConfig.xml", "请先在设置页填写用户数据目录"))
+		return
+	}
 	req := s.saveReqLocked(p)
 	out, err := store.SaveModsConfig(req)
 	if err != nil {
@@ -655,10 +659,14 @@ func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
 			p.KnownExpansions = append([]string(nil), s.knownExpansions...)
 		}
 		s.mu.RUnlock()
-		if p.Name == "" {
+		if strings.TrimSpace(p.Name) == "" {
 			writeError(w, newAPIError(http.StatusBadRequest, "invalid_profile", "方案名称不能为空", ""))
 			return
 		}
+		// 新建方案一律生成新 ID 与时间戳，忽略请求体里可能带上的旧值。
+		p.ID = ""
+		p.CreatedAt = time.Time{}
+		p.UpdatedAt = time.Time{}
 		if err := store.SaveProfile(s.app, &p); err != nil {
 			writeError(w, newAPIError(http.StatusInternalServerError, "profile_save_failed", "保存方案失败", err.Error()))
 			return
@@ -1024,10 +1032,13 @@ func (s *Server) handleCommunityRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// GET: 缓存信息与规则概要
+	s.mu.RLock()
+	enabled := s.config.CommunityRulesEnabled
+	s.mu.RUnlock()
 	info, _ := os.Stat(s.app.CommunityRulesFile())
 	rf, _ := sort.LoadCommunityRulesFile(s.app.CommunityRulesFile())
 	resp := map[string]any{
-		"enabled": s.config.CommunityRulesEnabled,
+		"enabled": enabled,
 		"cached":  info != nil,
 	}
 	if info != nil {

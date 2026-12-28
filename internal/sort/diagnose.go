@@ -130,6 +130,11 @@ func DiagnoseOrderWithOptions(activeIDs []string, mods []*rimworld.Mod, settings
 	// 环与无法满足的硬约束
 	res := SortWithOptions(activeIDs, mods, settings, opts...)
 	for _, cyc := range res.Cycles {
+		// 只有环上全是硬约束（最高权重的强制边也可能被放弃）时才属于无法满足的硬约束冲突；
+		// 其余软约束形成的环已被加权破环处理，被放弃的软边由上面的顺序违反诊断提示。
+		if !cyc.Chosen.Force {
+			continue
+		}
 		var parts []string
 		for _, r := range cyc.Rules {
 			parts = append(parts, fmt.Sprintf("%s -> %s (%s:%s)", r.From, r.To, r.Source, r.Kind))

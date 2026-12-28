@@ -71,3 +71,19 @@ func TestDiagnoseOrderCycleUnresolvable(t *testing.T) {
 		t.Errorf("detail should list edges: %+v", u[0])
 	}
 }
+
+func TestDiagnoseSoftCycleNoUnresolvableOrder(t *testing.T) {
+	// 只有软约束形成环：应通过加权破环处理，不作为硬约束冲突报告。
+	mods := []*rimworld.Mod{
+		mod("a", func(m *rimworld.Mod) { m.LoadAfter = []string{"b"} }),
+		mod("b", func(m *rimworld.Mod) { m.LoadAfter = []string{"a"} }),
+	}
+	diags := DiagnoseOrder([]string{"a", "b"}, mods, nil, nil, DefaultRuleSettings())
+	if u := findDiag(diags, "unresolvable_order"); len(u) != 0 {
+		t.Errorf("soft cycle should not be unresolvable_order: %+v", u)
+	}
+	// 当前顺序必然违反其中一条软约束
+	if v := findDiag(diags, "load_order_violation"); len(v) == 0 {
+		t.Error("expected load_order_violation for soft cycle")
+	}
+}
