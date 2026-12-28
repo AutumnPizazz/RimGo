@@ -1,0 +1,969 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	stdsort "sort"
+	"strings"
+	"time"
+
+	"rimgo/internal/rimworld"
+	"rimgo/internal/scan"
+	"rimgo/internal/sort"
+	"rimgo/internal/store"
+)
+
+// pathsView 是返回给前端的状态路径视图。
+type pathsView struct {
+	GameDir      string            `json:"gameDir"`
+	LocalModsDir string            `json:"localModsDir"`
+	WorkshopDirs []string          `json:"workshopDirs"`
+	UserDataDir  string            `json:"userDataDir"`
+	GameVersion  string            `json:"gameVersion"`
+	Sources      map[string]string `json:"sources"`
+	Manual       map[string]bool   `json:"manual"`
+}
+
+func (s *Server) pathsViewLocked() pathsView {
+	cfg := s.config
+	v := pathsView{
+		GameDir:      cfg.Paths.GameDir,
+		LocalModsDir: cfg.Paths.LocalModsDir,
+		WorkshopDirs: append([]string(nil), cfg.WorkshopDirs...),
+		UserDataDir:  cfg.Paths.UserDataDir,
+		Sources:      map[string]string{},
+		Manual:       map[string]bool{},
+	}
+	if s.probe != nil {
+		v.GameVersion = s.probe.Chosen.GameVersion
+	}
+	if s.config.PathSources != nil {
+		for k, val := range s.config.PathSources {
+			v.Sources[k] = val
+		}
+	}
+	for k, val := range s.config.ManualPaths {
+		if val {
+			v.Manual[k] = true
+		}
+	}
+	return v
+}
+
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	resp := map[string]any{
+		"firstRunDone":    s.config.FirstRunDone,
+		"language":        s.config.Language,
+		"paths":           s.pathsViewLocked(),
+		"activeMods":      s.activeMods,
+		"configMissing":   s.configMissing,
+		"configError":     s.modsConfigErr,
+		"gameVersion":     s.configVersionLocked(),
+		"knownExpansions": s.knownExpansions,
+		"modsCount":       len(s.scanResultModsLocked()),
+		"backupsToKeep":   s.config.BackupsToKeep,
+		"communityRules": map[string]any{
+			"enabled":      s.config.CommunityRulesEnabled,
+			"disabledMods": s.config.DisabledCommunityMods,
+		},
+		"ruleSourcePriority": s.config.RuleSourcePriority,
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) configVersionLocked() string {
+	if s.probe != nil && s.probe.Chosen.GameVersion != "" {
+		return s.probe.Chosen.GameVersion
+	}
+	return s.modsConfigVer
+}
+
+func (s *Server) scanResultModsLocked() []*rimworld.Mod {
+	if s.scanRes == nil {
+		return nil
+	}
+	return s.scanRes.Mods
+}
+
+func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.probe = scan.Probe(s.env)
+	// 重新探测不覆盖用户手动填写的路径。
+	s.mergeProbeResultsLocked()
+	writeJSON(w, http.StatusOK, s.probeViewLocked())
+}
+
+// mergeProbeResultsLocked 把探测结果的命中来源写入配置，但手动修改过的路径保持优先。
+func (s *Server) mergeProbeResultsLocked() {
+	if s.probe == nil {
+		return
+	}
+	cfg := s.config
+	setSource := func(key, path, detail string) {
+		if path != "" && cfg.PathSources != nil {
+			cfg.PathSources[key] = detail
+		}
+	}
+	if !cfg.ManualPaths["gameDir"] && s.probe.Chosen.GameDir != "" {
+		cfg.Paths.GameDir = s.probe.Chosen.GameDir
+		if len(s.probe.GameDirs) > 0 {
+			setSource("gameDir", s.probe.Chosen.GameDir, s.probe.GameDirs[0].Detail)
+		}
+	}
+	if !cfg.ManualPaths["localModsDir"] && s.probe.Chosen.LocalModsDir != "" {
+		cfg.Paths.LocalModsDir = s.probe.Chosen.LocalModsDir
+		for _, lm := range s.probe.LocalModDirs {
+			if lm.Path == s.probe.Chosen.LocalModsDir {
+				setSource("localModsDir", lm.Path, lm.Detail)
+			}
+		}
+	}
+	if !cfg.ManualPaths["userDataDir"] && s.probe.Chosen.UserDataDir != "" {
+		cfg.Paths.UserDataDir = s.probe.Chosen.UserDataDir
+		for _, ud := range s.probe.UserDataDirs {
+			if ud.Path == s.probe.Chosen.UserDataDir {
+				setSource("userDataDir", ud.Path, ud.Detail)
+			}
+		}
+	}
+	if !cfg.ManualPaths["workshopDirs"] {
+		cfg.WorkshopDirs = append([]string(nil), s.probe.Chosen.WorkshopDirs...)
+	}
+}
+
+func (s *Server) probeViewLocked() map[string]any {
+	pv := pathsView{
+		GameDir:      s.config.Paths.GameDir,
+		LocalModsDir: s.config.Paths.LocalModsDir,
+		WorkshopDirs: append([]string(nil), s.config.WorkshopDirs...),
+		UserDataDir:  s.config.Paths.UserDataDir,
+		Sources:      map[string]string{},
+		Manual:       map[string]bool{},
+	}
+	if s.probe != nil {
+		pv.GameVersion = s.probe.Chosen.GameVersion
+		return map[string]any{
+			"paths": pv,
+			"probe": s.probe,
+		}
+	}
+	return map[string]any{"paths": pv}
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		writeJSON(w, http.StatusOK, s.config)
+	default:
+		writeError(w, newAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "不支持的请求方法", r.Method))
+	}
+}
+
+type configRequest struct {
+	FirstRunDone          *bool              `json:"firstRunDone"`
+	Language              *string            `json:"language"`
+	Paths                 *store.PathsConfig `json:"paths"`
+	WorkshopDirs          *[]string          `json:"workshopDirs"`
+	Manual                map[string]bool    `json:"manual"`
+	Probe                 *bool              `json:"probe"`
+	CommunityRulesEnabled *bool              `json:"communityRulesEnabled"`
+	DisabledCommunityMods *[]string          `json:"disabledCommunityMods"`
+	RuleSourcePriority    *[]string          `json:"ruleSourcePriority"`
+	BackupsToKeep         *int               `json:"backupsToKeep"`
+}
+
+func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
+	var req configRequest
+	if apiErr := decodeJSON(r, &req); apiErr != nil {
+		writeError(w, apiErr)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg := s.config
+	repair := false
+	if req.Probe != nil && *req.Probe {
+		s.probe = scan.Probe(s.env)
+		s.mergeProbeResultsLocked()
+		repair = true
+	}
+	if req.Paths != nil {
+		setPath := func(key string, dst *string, val string) {
+			if val == "" {
+				return
+			}
+			clean := filepath.Clean(val)
+			if clean != *dst {
+				*dst = clean
+				repair = true
+			}
+			cfg.ManualPaths[key] = true
+		}
+		setPath("gameDir", &cfg.Paths.GameDir, req.Paths.GameDir)
+		setPath("localModsDir", &cfg.Paths.LocalModsDir, req.Paths.LocalModsDir)
+		setPath("userDataDir", &cfg.Paths.UserDataDir, req.Paths.UserDataDir)
+	}
+	if req.WorkshopDirs != nil {
+		cfg.WorkshopDirs = cleanPathList(*req.WorkshopDirs)
+		cfg.ManualPaths["workshopDirs"] = true
+		repair = true
+	}
+	for k, val := range req.Manual {
+		cfg.ManualPaths[k] = val
+	}
+	if req.Language != nil && *req.Language != "" {
+		cfg.Language = *req.Language
+	}
+	if req.FirstRunDone != nil {
+		cfg.FirstRunDone = *req.FirstRunDone
+	}
+	if req.CommunityRulesEnabled != nil {
+		cfg.CommunityRulesEnabled = *req.CommunityRulesEnabled
+	}
+	if req.DisabledCommunityMods != nil {
+		cfg.DisabledCommunityMods = lowerList(*req.DisabledCommunityMods)
+	}
+	if req.RuleSourcePriority != nil {
+		cfg.RuleSourcePriority = append([]string(nil), (*req.RuleSourcePriority)...)
+	}
+	if req.BackupsToKeep != nil && *req.BackupsToKeep > 0 {
+		cfg.BackupsToKeep = *req.BackupsToKeep
+	}
+	if err := store.SaveConfig(s.app.ConfigFile(), cfg); err != nil {
+		writeError(w, newAPIError(http.StatusInternalServerError, "config_save_failed", "保存配置失败", err.Error()))
+		return
+	}
+	if repair {
+		s.applyPathsToChosen()
+		s.scanAndLoad()
+	}
+	writeJSON(w, http.StatusOK, s.config)
+}
+
+func cleanPathList(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range in {
+		p = filepath.Clean(strings.TrimSpace(p))
+		if p == "" || p == "." || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+func lowerList(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range in {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}
+
+func (s *Server) handleMods(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	mods := s.scanResultModsLocked()
+	resolved, missing := rimworld.ResolveActive(mods, s.activeMods)
+	activeSet := map[string]bool{}
+	for _, id := range s.activeMods {
+		activeSet[rimworld.NormalizeID(id)] = true
+	}
+	type modView struct {
+		*rimworld.Mod
+		Active bool `json:"active"`
+	}
+	views := make([]modView, 0, len(mods))
+	for _, m := range mods {
+		views = append(views, modView{Mod: m, Active: activeSet[rimworld.NormalizeID(m.PackageID)]})
+	}
+	_ = resolved
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mods":    views,
+		"missing": missing,
+		"notes":   scanNotes(s.scanRes),
+	})
+}
+
+func scanNotes(res *scan.ScanResult) []string {
+	if res == nil {
+		return nil
+	}
+	return res.Notes
+}
+
+func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.scanAndLoad()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"modsCount":       len(s.scanResultModsLocked()),
+		"activeMods":      s.activeMods,
+		"configMissing":   s.configMissing,
+		"configError":     s.modsConfigErr,
+		"knownExpansions": s.knownExpansions,
+	})
+}
+
+func (s *Server) handleActive(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"activeMods":      s.activeMods,
+		"configMissing":   s.configMissing,
+		"configError":     s.modsConfigErr,
+		"gameVersion":     s.configVersionLocked(),
+		"knownExpansions": s.knownExpansions,
+	})
+}
+
+func (s *Server) diagnosticsForLocked(active []string) []rimworld.Diagnostic {
+	mods := s.scanResultModsLocked()
+	userRules, community, settings := s.rulesLocked()
+	diags := rimworld.DiagnoseStatic(active, mods)
+	orderDiags := sort.DiagnoseOrder(active, mods, community, userRules, settings)
+	diags = append(diags, orderDiags...)
+	rimworld.SortDiagnostics(diags)
+	return diags
+}
+
+func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
+	active := s.activeMods
+	if r.Method == http.MethodPost {
+		var req struct {
+			Active []string `json:"activeMods"`
+		}
+		if apiErr := decodeJSON(r, &req); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		active = req.Active
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	diags := s.diagnosticsForLocked(active)
+	writeJSON(w, http.StatusOK, map[string]any{"diagnostics": diags})
+}
+
+func (s *Server) handleSort(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Active []string `json:"activeMods"`
+	}
+	if apiErr := decodeJSON(r, &req); apiErr != nil {
+		writeError(w, apiErr)
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	active := req.Active
+	if active == nil {
+		active = s.activeMods
+	}
+	mods := s.scanResultModsLocked()
+	userRules, community, settings := s.rulesLocked()
+	opts := []sort.Option{}
+	if community != nil {
+		opts = append(opts, sort.WithCommunityRules(community))
+	}
+	if userRules != nil {
+		opts = append(opts, sort.WithUserRules(userRules))
+	}
+	res := sort.SortWithOptions(active, mods, settings, opts...)
+	modName := map[string]string{}
+	for _, m := range mods {
+		if m != nil && m.Name != "" {
+			modName[rimworld.NormalizeID(m.PackageID)] = m.Name
+		}
+	}
+	before := make([]string, 0, len(active))
+	for _, raw := range active {
+		if key := rimworld.NormalizeID(raw); key != "" {
+			before = append(before, key)
+		}
+	}
+	// 保持与 active 一致的规范 ID 列表（去重）
+	seen := map[string]bool{}
+	var normalizedActive []string
+	for _, id := range before {
+		if !seen[id] {
+			seen[id] = true
+			normalizedActive = append(normalizedActive, id)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"before":     normalizedActive,
+		"after":      res.Order,
+		"changed":    !equalStrings(normalizedActive, res.Order),
+		"unresolved": res.Unresolved,
+		"cycles":     res.Cycles,
+		"tiers":      res.AppliedTiers,
+		"names":      modName,
+	})
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+type saveRequestPayload struct {
+	Active                  []string `json:"activeMods"`
+	ConfirmOfficial         bool     `json:"confirmOfficial"`
+	ConfirmProcessUncertain bool     `json:"confirmProcessUncertain"`
+	ConfirmCreate           bool     `json:"confirmCreate"`
+	Reason                  string   `json:"reason"`
+}
+
+func (s *Server) saveReqLocked(p saveRequestPayload) store.SaveRequest {
+	userData := s.config.Paths.UserDataDir
+	gameVersion := s.configVersionLocked()
+	return store.SaveRequest{
+		App:                     s.app,
+		ModsConfigPath:          store.ModsConfigPath(userData),
+		GameVersion:             gameVersion,
+		Active:                  p.Active,
+		KnownExpansions:         officialExpansionIDs(s.scanResultModsLocked(), s.knownExpansions),
+		Mods:                    s.scanResultModsLocked(),
+		Reason:                  p.Reason,
+		ConfirmOfficial:         p.ConfirmOfficial || p.ConfirmCreate,
+		ConfirmProcessUncertain: p.ConfirmProcessUncertain,
+		KeepBackups:             s.config.BackupsToKeep,
+		Process:                 s.Process,
+	}
+}
+
+// officialExpansionIDs 返回探测到的官方 DLC（不含 Core），用于新建 ModsConfig.xml。
+func officialExpansionIDs(mods []*rimworld.Mod, fallback []string) []string {
+	var out []string
+	for _, m := range mods {
+		if m == nil || m.Source != rimworld.SourceLudeon || m.PackageID == "" {
+			continue
+		}
+		if rimworld.NormalizeID(m.PackageID) == "ludeon.rimworld" {
+			continue
+		}
+		out = append(out, rimworld.NormalizeID(m.PackageID))
+	}
+	stdsort.Strings(out)
+	if len(out) == 0 {
+		return append([]string(nil), fallback...)
+	}
+	return out
+}
+
+func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
+	var p saveRequestPayload
+	if apiErr := decodeJSON(r, &p); apiErr != nil {
+		writeError(w, apiErr)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	req := s.saveReqLocked(p)
+	out, err := store.SaveModsConfig(req)
+	if err != nil {
+		s.writeSaveError(w, err, out)
+		return
+	}
+	// 更新内存中的启用列表
+	s.activeMods = append([]string(nil), p.Active...)
+	// 重新读取以保留原大小写
+	if mc, rerr := rimworld.ReadModsConfig(req.ModsConfigPath); rerr == nil {
+		s.activeMods = append([]string(nil), mc.ActiveMods...)
+		s.modsConfigVer = mc.Version
+		s.knownExpansions = append([]string(nil), mc.KnownExpansions...)
+		s.configMissing = false
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"saved":         true,
+		"backup":        out.Backup,
+		"officialCheck": out.OfficialCheck,
+		"activeMods":    s.activeMods,
+	})
+}
+
+func (s *Server) writeSaveError(w http.ResponseWriter, err error, out *store.SaveOutcome) {
+	switch {
+	case errors.Is(err, store.ErrGameRunning):
+		writeError(w, newAPIError(http.StatusConflict, "game_running", err.Error(), ""))
+	case errors.Is(err, store.ErrNeedConfirm):
+		code := "need_confirm"
+		detail := err.Error()
+		payload := map[string]any{
+			"code":    code,
+			"message": "需要确认后才能继续",
+			"detail":  detail,
+		}
+		if out != nil {
+			payload["officialCheck"] = out.OfficialCheck
+			payload["processUncertain"] = out.ProcessUncertain
+		}
+		writeJSON(w, http.StatusConflict, payload)
+	default:
+		writeError(w, newAPIError(http.StatusInternalServerError, "save_failed", "保存 ModsConfig.xml 失败", err.Error()))
+	}
+}
+
+func (s *Server) handleProfiles(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		list, err := store.ListProfiles(s.app)
+		if err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "profiles_list_failed", "读取方案列表失败", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"profiles": list})
+	case http.MethodPost:
+		var p store.Profile
+		if apiErr := decodeJSON(r, &p); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		s.mu.RLock()
+		if p.Version == "" {
+			p.Version = s.configVersionLocked()
+		}
+		if p.ActiveMods == nil {
+			p.ActiveMods = append([]string(nil), s.activeMods...)
+		}
+		if p.KnownExpansions == nil {
+			p.KnownExpansions = append([]string(nil), s.knownExpansions...)
+		}
+		s.mu.RUnlock()
+		if p.Name == "" {
+			writeError(w, newAPIError(http.StatusBadRequest, "invalid_profile", "方案名称不能为空", ""))
+			return
+		}
+		if err := store.SaveProfile(s.app, &p); err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "profile_save_failed", "保存方案失败", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	default:
+		writeError(w, newAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "不支持的请求方法", r.Method))
+	}
+}
+
+type profileUpdateRequest struct {
+	Name       *string   `json:"name"`
+	ActiveMods *[]string `json:"activeMods"`
+	Action     string    `json:"action"` // rename / duplicate / apply / update
+	NewName    string    `json:"newName"`
+}
+
+func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/profiles/")
+	if rest == "" {
+		writeError(w, newAPIError(http.StatusNotFound, "not_found", "缺少方案 ID", ""))
+		return
+	}
+	parts := strings.Split(rest, "/")
+	id := parts[0]
+	if len(parts) == 2 && parts[1] == "export" && r.Method == http.MethodGet {
+		p, err := store.LoadProfile(s.app, id)
+		if err != nil {
+			writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
+			return
+		}
+		data, err := store.ExportProfileJSON(p)
+		if err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "export_failed", "导出方案失败", err.Error()))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+id+`.json"`)
+		_, _ = w.Write(data)
+		return
+	}
+	if len(parts) != 1 {
+		writeError(w, newAPIError(http.StatusNotFound, "not_found", "未知的方案操作", rest))
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		p, err := store.LoadProfile(s.app, id)
+		if err != nil {
+			writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	case http.MethodPut:
+		var req profileUpdateRequest
+		if apiErr := decodeJSON(r, &req); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		p, err := store.LoadProfile(s.app, id)
+		if err != nil {
+			writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
+			return
+		}
+		if req.Name != nil {
+			p.Name = *req.Name
+		}
+		if req.ActiveMods != nil {
+			p.ActiveMods = *req.ActiveMods
+		}
+		if err := store.SaveProfile(s.app, p); err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "profile_save_failed", "保存方案失败", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, p)
+	case http.MethodPost:
+		// 动作：duplicate / apply（仅返回该方案的启用列表，不自动写文件）
+		var req profileUpdateRequest
+		if apiErr := decodeJSON(r, &req); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		switch req.Action {
+		case "duplicate":
+			cp, err := store.DuplicateProfile(s.app, id, req.NewName)
+			if err != nil {
+				writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "复制方案失败", err.Error()))
+				return
+			}
+			writeJSON(w, http.StatusOK, cp)
+		case "apply":
+			p, err := store.LoadProfile(s.app, id)
+			if err != nil {
+				writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"activeMods": p.ActiveMods, "profile": p})
+		default:
+			writeError(w, newAPIError(http.StatusBadRequest, "invalid_action", "未知的方案动作", req.Action))
+		}
+	case http.MethodDelete:
+		if err := store.DeleteProfile(s.app, id); err != nil {
+			if os.IsNotExist(err) {
+				writeError(w, newAPIError(http.StatusNotFound, "profile_not_found", "方案不存在", err.Error()))
+				return
+			}
+			writeError(w, newAPIError(http.StatusInternalServerError, "profile_delete_failed", "删除方案失败", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+	default:
+		writeError(w, newAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "不支持的请求方法", r.Method))
+	}
+}
+
+func (s *Server) handleProfileImport(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Filename string `json:"filename"`
+		Content  string `json:"content"`
+		Name     string `json:"name"`
+		Format   string `json:"format"` // 可选：json / xml 文本直接传 content
+		Save     bool   `json:"save"`
+	}
+	if apiErr := decodeJSON(r, &req); apiErr != nil {
+		writeError(w, apiErr)
+		return
+	}
+	filename := req.Filename
+	if filename == "" {
+		filename = "import.json"
+		if strings.HasPrefix(strings.TrimSpace(req.Content), "<") {
+			filename = "import.xml"
+		}
+	}
+	res, err := store.ImportProfileData(filename, []byte(req.Content))
+	if err != nil {
+		writeError(w, newAPIError(http.StatusBadRequest, "import_failed", "导入方案失败", err.Error()))
+		return
+	}
+	var saved *store.Profile
+	if req.Save || req.Name != "" {
+		p := &store.Profile{
+			Name:            req.Name,
+			Version:         res.GameVersion,
+			ActiveMods:      res.ActiveMods,
+			KnownExpansions: res.KnownExpansions,
+		}
+		if p.Name == "" {
+			p.Name = "导入的方案"
+		}
+		if err := store.SaveProfile(s.app, p); err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "profile_save_failed", "保存导入方案失败", err.Error()))
+			return
+		}
+		saved = p
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": res, "profile": saved})
+}
+
+func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
+	backups, err := store.ListBackups(s.app)
+	if err != nil {
+		writeError(w, newAPIError(http.StatusInternalServerError, "backups_list_failed", "读取备份列表失败", err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"backups": backups})
+}
+
+type restoreRequest struct {
+	ConfirmProcessUncertain bool `json:"confirmProcessUncertain"`
+}
+
+func (s *Server) handleBackupItem(w http.ResponseWriter, r *http.Request) {
+	name := strings.TrimPrefix(r.URL.Path, "/api/backups/")
+	if name == "" {
+		writeError(w, newAPIError(http.StatusNotFound, "not_found", "缺少备份文件名", ""))
+		return
+	}
+	if strings.HasSuffix(name, "/restore") {
+		name = strings.TrimSuffix(name, "/restore")
+		if r.Method != http.MethodPost {
+			writeError(w, newAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "恢复备份必须使用 POST", r.Method))
+			return
+		}
+		var req restoreRequest
+		if apiErr := decodeJSON(r, &req); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		saveReq := store.SaveRequest{
+			App:                     s.app,
+			ModsConfigPath:          store.ModsConfigPath(s.config.Paths.UserDataDir),
+			GameVersion:             s.configVersionLocked(),
+			Mods:                    s.scanResultModsLocked(),
+			ConfirmProcessUncertain: req.ConfirmProcessUncertain,
+			KeepBackups:             s.config.BackupsToKeep,
+			Process:                 s.Process,
+		}
+		out, err := store.RestoreBackup(saveReq, name)
+		if err != nil {
+			s.writeSaveError(w, err, out)
+			return
+		}
+		s.reloadModsConfigLocked()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"restored":   true,
+			"backup":     out.Backup,
+			"activeMods": s.activeMods,
+		})
+		return
+	}
+	if r.Method != http.MethodDelete {
+		writeError(w, newAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "不支持的请求方法", r.Method))
+		return
+	}
+	if err := store.DeleteBackup(s.app, name); err != nil {
+		if os.IsNotExist(err) {
+			writeError(w, newAPIError(http.StatusNotFound, "backup_not_found", "备份不存在", err.Error()))
+			return
+		}
+		writeError(w, newAPIError(http.StatusBadRequest, "backup_delete_failed", "删除备份失败", err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
+func (s *Server) handleUserRules(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		rf, err := sort.LoadUserRulesFile(s.app.UserRulesFile())
+		if err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "user_rules_read_failed", "读取用户规则失败", err.Error()))
+			return
+		}
+		data, _ := sort.MarshalUserRules(rf)
+		writeJSON(w, http.StatusOK, map[string]any{"rules": json.RawMessage(data)})
+	case http.MethodPut:
+		var req struct {
+			// ModID 与规则动作
+			ModID          string          `json:"modId"`
+			Rules          json.RawMessage `json:"rules"`
+			DeletePosition bool            `json:"deletePosition"`
+		}
+		if apiErr := decodeJSON(r, &req); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		rf, err := sort.LoadUserRulesFile(s.app.UserRulesFile())
+		if err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "user_rules_read_failed", "读取用户规则失败", err.Error()))
+			return
+		}
+		if len(req.Rules) > 0 {
+			// 接受单个模组的片段（RimSort 社区规则格式）
+			parsed, err := sort.ParseUserRules(req.Rules)
+			if err != nil {
+				writeError(w, newAPIError(http.StatusBadRequest, "invalid_rules", "规则格式错误", err.Error()))
+				return
+			}
+			for k, v := range parsed.Rules {
+				if v == nil || len(v.LoadAfter) == 0 && len(v.LoadBefore) == 0 && len(v.IncompatibleWith) == 0 && !v.LoadTop && !v.LoadBottom {
+					delete(rf.Rules, k)
+				} else {
+					rf.Rules[k] = v
+				}
+			}
+		}
+		if req.ModID != "" && req.DeletePosition {
+			if r := rf.Rules[rimworld.NormalizeID(req.ModID)]; r != nil {
+				r.LoadTop = false
+				r.LoadBottom = false
+			}
+		}
+		data, err := sort.MarshalUserRules(rf)
+		if err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "user_rules_save_failed", "保存用户规则失败", err.Error()))
+			return
+		}
+		if err := os.MkdirAll(filepath.Dir(s.app.UserRulesFile()), 0o755); err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "user_rules_save_failed", "创建规则目录失败", err.Error()))
+			return
+		}
+		if err := os.WriteFile(s.app.UserRulesFile(), data, 0o644); err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "user_rules_save_failed", "保存用户规则失败", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"rules": json.RawMessage(data)})
+	default:
+		writeError(w, newAPIError(http.StatusMethodNotAllowed, "method_not_allowed", "不支持的请求方法", r.Method))
+	}
+}
+
+func (s *Server) handleCommunityRules(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPut {
+		var req struct {
+			Enabled      *bool    `json:"enabled"`
+			DisabledMods []string `json:"disabledMods"`
+		}
+		if apiErr := decodeJSON(r, &req); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if req.Enabled != nil {
+			s.config.CommunityRulesEnabled = *req.Enabled
+		}
+		if req.DisabledMods != nil {
+			s.config.DisabledCommunityMods = lowerList(req.DisabledMods)
+		}
+		if err := store.SaveConfig(s.app.ConfigFile(), s.config); err != nil {
+			writeError(w, newAPIError(http.StatusInternalServerError, "config_save_failed", "保存配置失败", err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"enabled":      s.config.CommunityRulesEnabled,
+			"disabledMods": s.config.DisabledCommunityMods,
+		})
+		return
+	}
+	// GET: 缓存信息与规则概要
+	info, _ := os.Stat(s.app.CommunityRulesFile())
+	rf, _ := sort.LoadCommunityRulesFile(s.app.CommunityRulesFile())
+	resp := map[string]any{
+		"enabled": s.config.CommunityRulesEnabled,
+		"cached":  info != nil,
+	}
+	if info != nil {
+		resp["downloadedAt"] = info.ModTime()
+		resp["size"] = info.Size()
+	}
+	if rf != nil {
+		resp["count"] = len(rf.Rules)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleCommunityRulesUpdate(w http.ResponseWriter, r *http.Request) {
+	url := r.URL.Query().Get("url")
+	if url == "" {
+		var req struct {
+			URL string `json:"url"`
+		}
+		if apiErr := decodeJSON(r, &req); apiErr != nil {
+			writeError(w, apiErr)
+			return
+		}
+		url = req.URL
+	}
+	if url == "" {
+		url = communityRulesURL
+	}
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		writeError(w, newAPIError(http.StatusBadRequest, "invalid_url", "只接受 http(s) 地址", url))
+		return
+	}
+	data, err := fetchURL(url)
+	if err != nil {
+		// 下载失败保留旧缓存
+		writeError(w, newAPIError(http.StatusBadGateway, "download_failed", "下载社区规则失败，已保留旧缓存", err.Error()))
+		return
+	}
+	if _, err := sort.ParseCommunityRules(data); err != nil {
+		writeError(w, newAPIError(http.StatusBadGateway, "invalid_rules_file", "下载的社区规则格式不正确，已保留旧缓存", err.Error()))
+		return
+	}
+	if err := os.MkdirAll(s.app.CacheDir(), 0o755); err != nil {
+		writeError(w, newAPIError(http.StatusInternalServerError, "cache_failed", "写入缓存失败", err.Error()))
+		return
+	}
+	tmp := s.app.CommunityRulesFile() + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		writeError(w, newAPIError(http.StatusInternalServerError, "cache_failed", "写入缓存失败", err.Error()))
+		return
+	}
+	if err := os.Rename(tmp, s.app.CommunityRulesFile()); err != nil {
+		_ = os.Remove(tmp)
+		writeError(w, newAPIError(http.StatusInternalServerError, "cache_failed", "写入缓存失败", err.Error()))
+		return
+	}
+	rf, _ := sort.ParseCommunityRules(data)
+	writeJSON(w, http.StatusOK, map[string]any{"updated": true, "count": len(rf.Rules)})
+}
+
+const communityRulesURL = "https://raw.githubusercontent.com/RimSort/Community-Rules-Database/main/communityRules.json"
+
+// fetchURL 是可替换的下载入口（测试注入）。
+var fetchURL = defaultFetchURL
+
+var fetchClient = &http.Client{Timeout: 60 * time.Second}
+
+func defaultFetchURL(url string) ([]byte, error) {
+	resp, err := fetchClient.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RimGo</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand">RimGo <span class="version">RimWorld 1.7</span></div>
+    <nav id="nav">
+      <button data-page="mods" class="active">模组列表</button>
+      <button data-page="all">全部模组</button>
+      <button data-page="diagnostics">诊断 <span id="diagBadge" class="badge hidden"></span></button>
+      <button data-page="profiles">方案</button>
+      <button data-page="backups">备份</button>
+      <button data-page="settings">设置</button>
+    </nav>
+    <div class="sidebar-footer">
+      <div id="statusLine" class="muted"></div>
+      <button id="quitBtn" class="danger small">退出程序</button>
+    </div>
+  </aside>
+  <main id="main">
+    <div id="toast" class="toast hidden"></div>
+    <div id="view"></div>
+  </main>
+</div>
+<script>window.RIMGO_TOKEN = "{{TOKEN}}";</script>
+<script src="/static/app.js"></script>
+</body>
+</html>

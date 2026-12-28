@@ -1,0 +1,474 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"rimgo/internal/scan"
+	"rimgo/internal/store"
+)
+
+// 夹具：临时目录里构造 Steam 库、游戏目录、用户数据目录与 ModsConfig.xml。
+type fixture struct {
+	root     string
+	home     string
+	dataDir  string
+	gameDir  string
+	userData string
+	modsDir  string
+	wsDir    string
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	lib := filepath.Join(home, ".local", "share", "Steam")
+	game := filepath.Join(lib, "steamapps", "common", "RimWorld")
+	writeFile(t, filepath.Join(lib, "steamapps", "libraryfolders.vdf"), `"libraryfolders"
+{
+	"0" { "path" "`+lib+`" }
+}`)
+	writeFile(t, filepath.Join(game, "Version.txt"), "1.7.5041 rev1065\n")
+	writeFile(t, filepath.Join(game, "Data", "Core", "About", "About.xml.disabled"), `<ModMetaData><packageId>Ludeon.RimWorld</packageId><author>Ludeon Studios</author></ModMetaData>`)
+	writeFile(t, filepath.Join(game, "Data", "Core", "Defs", "Misc", "ExpansionDefs", "ExpansionDefs.xml"), `<Defs><ExpansionDef><label>Core</label><description>Core desc</description><linkedMod>Ludeon.RimWorld</linkedMod></ExpansionDef><ExpansionDef><label>Royalty</label><description>Royalty desc</description><linkedMod>Ludeon.RimWorld.Royalty</linkedMod></ExpansionDef></Defs>`)
+	writeFile(t, filepath.Join(game, "Data", "Royalty", "About", "About.xml.disabled"), `<ModMetaData><packageId>Ludeon.RimWorld.Royalty</packageId><author>Ludeon Studios</author></ModMetaData>`)
+	mods := filepath.Join(game, "Mods")
+	writeFile(t, filepath.Join(mods, "Harmony", "About", "About.xml"), `<ModMetaData><packageId>brrainz.harmony</packageId><name>Harmony</name><author>Brrainz</author><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>`)
+	writeFile(t, filepath.Join(mods, "DepMod", "About", "About.xml"), `<ModMetaData><packageId>test.dep</packageId><name>Dep Mod</name><author>A</author><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>`)
+	writeFile(t, filepath.Join(mods, "Consumer", "About", "About.xml"), `<ModMetaData><packageId>test.consumer</packageId><name>Consumer</name><author>B</author><supportedVersions><li>1.7</li></supportedVersions><modDependencies><li><packageId>test.dep</packageId></li></modDependencies><loadAfter><li>brrainz.harmony</li></loadAfter></ModMetaData>`)
+	// 工坊目录
+	wsRoot := filepath.Join(lib, "steamapps", "workshop", "content", "294100")
+	writeFile(t, filepath.Join(wsRoot, "12345", "About", "About.xml"), `<ModMetaData><packageId>ws.mod</packageId><name>Workshop Mod</name><author>W</author><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>`)
+	userData := filepath.Join(home, ".config", "unity3d", "Ludeon Studios", "RimWorld by Ludeon Studios")
+	writeFile(t, filepath.Join(userData, "Config", "ModsConfig.xml"), `<?xml version='1.0' encoding='UTF-8'?>
+<ModsConfigData>
+  <version>1.7.5000 rev1275</version>
+  <activeMods>
+    <li>brrainz.harmony</li>
+    <li>ludeon.rimworld</li>
+    <li>ludeon.rimworld.royalty</li>
+    <li>test.consumer</li>
+    <li>test.dep</li>
+  </activeMods>
+  <knownExpansions>
+    <li>ludeon.rimworld.royalty</li>
+  </knownExpansions>
+</ModsConfigData>`)
+	return &fixture{root: root, home: home, dataDir: filepath.Join(root, "appdata"), gameDir: game, userData: userData, modsDir: mods, wsDir: wsRoot}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) env() *scan.Env {
+	return &scan.Env{Platform: scan.PlatformLinux, Home: f.home, Getenv: func(string) string { return "" }}
+}
+
+func newTestServer(t *testing.T, f *fixture) *Server {
+	t.Helper()
+	s, err := New(Options{DataDir: f.dataDir, Env: f.env(), Port: 0,
+		Process: &store.ProcessDetector{ListProcesses: store.ListProcessNames("bash")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+type testClient struct {
+	t     *testing.T
+	ts    *httptest.Server
+	token string
+}
+
+func newClient(t *testing.T, s *Server) *testClient {
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	// 记录实际测试端口
+	hostport := strings.TrimPrefix(ts.URL, "http://")
+	_, port, _ := net.SplitHostPort(hostport)
+	p, _ := strconv.Atoi(port)
+	s.SetPort(p)
+	return &testClient{t: t, ts: ts, token: s.Token()}
+}
+
+func (c *testClient) do(method, path string, body any, mod func(*http.Request)) (*http.Response, map[string]any, string) {
+	c.t.Helper()
+	var reader io.Reader
+	if body != nil {
+		if s, ok := body.(string); ok {
+			reader = strings.NewReader(s)
+		} else {
+			b, _ := json.Marshal(body)
+			reader = strings.NewReader(string(b))
+		}
+	}
+	req, err := http.NewRequest(method, c.ts.URL+path, reader)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if method != http.MethodGet {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", c.ts.URL)
+		req.Header.Set("X-Token", c.token)
+	}
+	if mod != nil {
+		mod(req)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	var data map[string]any
+	_ = json.Unmarshal(raw, &data)
+	return resp, data, string(raw)
+}
+
+func TestSecurityChecks(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+
+	// 不允许的 Host
+	resp, data, _ := c.do("GET", "/api/state", nil, func(r *http.Request) { r.Host = "evil.example" })
+	if resp.StatusCode != 403 || data["code"] != "invalid_host" {
+		t.Errorf("bad host: %d %v", resp.StatusCode, data)
+	}
+	// 合法 Host
+	resp, _, _ = c.do("GET", "/api/state", nil, nil)
+	if resp.StatusCode != 200 {
+		t.Errorf("state status = %d", resp.StatusCode)
+	}
+	// 写请求缺少 token
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{}, func(r *http.Request) { r.Header.Del("X-Token") })
+	if resp.StatusCode != 403 || data["code"] != "invalid_token" {
+		t.Errorf("no token: %d %v", resp.StatusCode, data)
+	}
+	// 写请求来源不同
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{}, func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") })
+	if resp.StatusCode != 403 || data["code"] != "invalid_origin" {
+		t.Errorf("bad origin: %d %v", resp.StatusCode, data)
+	}
+	// Content-Type 不对
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{}, func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") })
+	if resp.StatusCode != 415 || data["code"] != "invalid_content_type" {
+		t.Errorf("bad content type: %d %v", resp.StatusCode, data)
+	}
+	// 缺少 Origin 与 Referer
+	resp, _, _ = c.do("POST", "/api/save", map[string]any{}, func(r *http.Request) { r.Header.Del("Origin") })
+	if resp.StatusCode != 403 {
+		t.Errorf("no origin status = %d", resp.StatusCode)
+	}
+	// Referer 允许
+	resp, _, _ = c.do("PUT", "/api/rules/user", map[string]any{}, func(r *http.Request) {
+		r.Header.Del("Origin")
+		r.Header.Set("Referer", c.ts.URL+"/")
+	})
+	if resp.StatusCode != 200 {
+		t.Errorf("referer request status = %d", resp.StatusCode)
+	}
+}
+
+func TestStateAndMods(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+
+	_, state, _ := c.do("GET", "/api/state", nil, nil)
+	paths := state["paths"].(map[string]any)
+	if paths["gameDir"] != f.gameDir || paths["userDataDir"] != f.userData {
+		t.Errorf("paths = %v", paths)
+	}
+	if state["gameVersion"] != "1.7.5041 rev1065" {
+		t.Errorf("gameVersion = %v", state["gameVersion"])
+	}
+	active := state["activeMods"].([]any)
+	if len(active) != 5 {
+		t.Errorf("active = %v", active)
+	}
+	_, modsResp, _ := c.do("GET", "/api/mods", nil, nil)
+	mods := modsResp["mods"].([]any)
+	if len(mods) != 6 { // Core, Royalty + 3 local + 1 workshop
+		t.Errorf("mods count = %d", len(mods))
+	}
+	// 诊断应报告 loadAfter 违反（consumer 加载在 harmony 后？实际 harmony 在前，consumer 在 harmony 后 —— 不违反）
+	// 依赖：consumer 依赖 dep，当前 consumer 在 dep 前，应报错
+	_, diagResp, _ := c.do("GET", "/api/diagnostics", nil, nil)
+	diags := diagResp["diagnostics"].([]any)
+	foundViolation := false
+	for _, d := range diags {
+		dd := d.(map[string]any)
+		if dd["code"] == "load_order_violation" && dd["severity"] == "error" {
+			foundViolation = true
+		}
+	}
+	if !foundViolation {
+		t.Errorf("expected dependency violation: %v", diags)
+	}
+}
+
+func TestSortAndSaveFlow(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+
+	_, sortResp, _ := c.do("POST", "/api/sort", map[string]any{}, nil)
+	after := toStrings(sortResp["after"])
+	if len(after) != 5 {
+		t.Fatalf("after = %v", after)
+	}
+	// harmony 与 core 在最前，core 在 royalty 前；dep 在 consumer 前
+	if after[0] != "brrainz.harmony" || after[1] != "ludeon.rimworld" || after[2] != "ludeon.rimworld.royalty" {
+		t.Errorf("after = %v", after)
+	}
+	if indexOf(after, "test.dep") > indexOf(after, "test.consumer") {
+		t.Errorf("dependency not fulfilled: %v", after)
+	}
+
+	// 保存：游戏运行中拒绝
+	s.Process = &store.ProcessDetector{ListProcesses: store.ListProcessNames("RimWorld")}
+	resp, data, _ := c.do("POST", "/api/save", map[string]any{"activeMods": after}, nil)
+	if resp.StatusCode != 409 || data["code"] != "game_running" {
+		t.Errorf("running save: %d %v", resp.StatusCode, data)
+	}
+	s.Process = &store.ProcessDetector{ListProcesses: store.ListProcessNames("bash")}
+	resp, data, _ = c.do("POST", "/api/save", map[string]any{"activeMods": after}, nil)
+	if resp.StatusCode != 200 || data["saved"] != true {
+		t.Fatalf("save failed: %d %s", resp.StatusCode, data)
+	}
+	// 备份存在
+	_, backupsResp, _ := c.do("GET", "/api/backups", nil, nil)
+	backups := backupsResp["backups"].([]any)
+	if len(backups) != 1 {
+		t.Errorf("backups = %v", backups)
+	}
+	// 重新读取 state active 顺序为新顺序
+	_, state, _ := c.do("GET", "/api/state", nil, nil)
+	if strings.Join(toStrings(state["activeMods"]), ",") != strings.Join(after, ",") {
+		t.Errorf("active after save = %v", state["activeMods"])
+	}
+	// 诊断应无错误
+	_, diagResp, _ := c.do("GET", "/api/diagnostics", nil, nil)
+	for _, d := range diagResp["diagnostics"].([]any) {
+		dd := d.(map[string]any)
+		if dd["severity"] == "error" {
+			t.Errorf("unexpected error diag after sort: %v", dd)
+		}
+	}
+	// 恢复备份
+	b0 := backups[0].(map[string]any)["name"].(string)
+	resp, data, _ = c.do("POST", "/api/backups/"+b0+"/restore", map[string]any{}, nil)
+	if resp.StatusCode != 200 || data["restored"] != true {
+		t.Fatalf("restore failed: %d %v", resp.StatusCode, data)
+	}
+	_, state, _ = c.do("GET", "/api/state", nil, nil)
+	if len(toStrings(state["activeMods"])) != 5 || toStrings(state["activeMods"])[3] != "test.consumer" {
+		t.Errorf("restored active = %v", state["activeMods"])
+	}
+}
+
+func TestProfilesAndImport(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+
+	resp, prof, _ := c.do("POST", "/api/profiles", map[string]any{"name": "方案一"}, nil)
+	if resp.StatusCode != 200 || prof["id"] == "" {
+		t.Fatalf("create profile: %d %v", resp.StatusCode, prof)
+	}
+	id := prof["id"].(string)
+	_, list, _ := c.do("GET", "/api/profiles", nil, nil)
+	if len(list["profiles"].([]any)) != 1 {
+		t.Errorf("profiles = %v", list)
+	}
+	// 复制
+	_, dup, _ := c.do("POST", "/api/profiles/"+id, map[string]any{"action": "duplicate"}, nil)
+	if dup["id"] == id || dup["id"] == "" {
+		t.Errorf("duplicate = %v", dup)
+	}
+	// 重命名
+	_, renamed, _ := c.do("PUT", "/api/profiles/"+id, map[string]any{"name": "改名"}, nil)
+	if renamed["name"] != "改名" {
+		t.Errorf("renamed = %v", renamed)
+	}
+	// 应用（返回 activeMods）
+	_, applied, _ := c.do("POST", "/api/profiles/"+id, map[string]any{"action": "apply"}, nil)
+	if len(toStrings(applied["activeMods"])) != 5 {
+		t.Errorf("applied = %v", applied)
+	}
+	// 导出
+	req, _ := http.NewRequest("GET", c.ts.URL+"/api/profiles/"+id+"/export", nil)
+	expResp, _ := http.DefaultClient.Do(req)
+	body, _ := io.ReadAll(expResp.Body)
+	expResp.Body.Close()
+	if expResp.StatusCode != 200 || !strings.Contains(string(body), `"activeMods"`) {
+		t.Errorf("export = %d %s", expResp.StatusCode, body)
+	}
+	// 导入 JSON
+	_, imp, _ := c.do("POST", "/api/profiles/import", map[string]any{
+		"filename": "p.json", "content": `{"version":"1.7","activeMods":["a.b","c.d"],"knownExpansions":[]}`, "name": "导入", "save": true,
+	}, nil)
+	if imp["profile"] == nil {
+		t.Errorf("import = %v", imp)
+	}
+	// 导入 rws
+	_, imp2, _ := c.do("POST", "/api/profiles/import", map[string]any{
+		"filename": "save.rws", "content": `<savegame><modIds><li>x.y</li></modIds></savegame>`,
+	}, nil)
+	if imp2["result"].(map[string]any)["format"] != "rws" {
+		t.Errorf("rws import = %v", imp2)
+	}
+	// 删除
+	resp, _, _ = c.do("DELETE", "/api/profiles/"+id, nil, nil)
+	if resp.StatusCode != 200 {
+		t.Errorf("delete status = %d", resp.StatusCode)
+	}
+}
+
+func TestUserRulesAndCommunityRules(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+
+	// 添加用户规则：consumer 必须在 dep 之前（与依赖 dep -> consumer 形成环；依赖是强制边，
+	// 权重更高，应保留依赖、放弃用户规则，并在 unresolved 中给出解释）
+	resp, data, _ := c.do("PUT", "/api/rules/user", map[string]any{
+		"rules": map[string]any{"test.consumer": map[string]any{"loadBefore": map[string]any{"test.dep": map[string]any{"comment": "手动"}}}},
+	}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("put rules: %d %v", resp.StatusCode, data)
+	}
+	raw, err := os.ReadFile(s.app.UserRulesFile())
+	if err != nil || !strings.Contains(string(raw), `"test.consumer"`) {
+		t.Errorf("user rules file = %s err=%v", raw, err)
+	}
+	_, sortResp, _ := c.do("POST", "/api/sort", map[string]any{}, nil)
+	after := toStrings(sortResp["after"])
+	// dep 仍应在 consumer 前（强制依赖保留）
+	if indexOf(after, "test.dep") > indexOf(after, "test.consumer") {
+		t.Errorf("force dependency should win: %v", after)
+	}
+	if unres, ok := sortResp["unresolved"].([]any); !ok || len(unres) == 0 {
+		t.Errorf("expected unresolved cycle info: %v", sortResp)
+	}
+	// 同层的普通用户规则应生效：test.dep 必须在 test.consumer 之前已成立，改为规则让 dep 在 core 后（跨层忽略）
+	// 使用双本地模组验证用户规则可影响层内顺序
+	writeFile(t, filepath.Join(f.modsDir, "Zeta", "About", "About.xml"), `<ModMetaData><packageId>test.zeta</packageId><name>Zeta</name><author>Z</author><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>`)
+	c.do("POST", "/api/scan", map[string]any{}, nil)
+	// 启用列表中加入 test.zeta
+	cur := append(after, "test.zeta")
+	c.do("POST", "/api/save", map[string]any{"activeMods": cur}, nil)
+	c.do("PUT", "/api/rules/user", map[string]any{
+		"rules": map[string]any{"test.zeta": map[string]any{"loadBefore": map[string]any{"test.consumer": map[string]any{"comment": "先于"}}}},
+	}, nil)
+	_, sortResp2, _ := c.do("POST", "/api/sort", map[string]any{}, nil)
+	after2 := toStrings(sortResp2["after"])
+	if indexOf(after2, "test.zeta") > indexOf(after2, "test.consumer") {
+		t.Errorf("same-layer user rule not applied: %v", after2)
+	}
+	// 社区规则下载（注入 fetchURL）与缓存
+	origFetch := fetchURL
+	fetchURL = func(url string) ([]byte, error) {
+		return []byte(`{"timestamp":1,"rules":{"test.dep":{"loadBefore":{"brrainz.harmony":{"comment":"社区"}}}}}`), nil
+	}
+	defer func() { fetchURL = origFetch }()
+	resp, data, _ = c.do("POST", "/api/community-rules/update", map[string]any{}, nil)
+	if resp.StatusCode != 200 || data["updated"] != true {
+		t.Fatalf("community update: %d %v", resp.StatusCode, data)
+	}
+	// 开启社区规则
+	c.do("PUT", "/api/community-rules", map[string]any{"enabled": true}, nil)
+	_, info, _ := c.do("GET", "/api/community-rules", nil, nil)
+	if info["cached"] != true || info["enabled"] != true {
+		t.Errorf("community info = %v", info)
+	}
+	// 下载失败保留旧缓存
+	fetchURL = func(url string) ([]byte, error) { return nil, os.ErrDeadlineExceeded }
+	resp, _, _ = c.do("POST", "/api/community-rules/update", map[string]any{}, nil)
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Errorf("failed update status = %d", resp.StatusCode)
+	}
+	if _, err := os.Stat(s.app.CommunityRulesFile()); err != nil {
+		t.Errorf("cache lost after failed update: %v", err)
+	}
+}
+
+func TestConfigUpdateAndProbe(t *testing.T) {
+	f := newFixture(t)
+	s := newTestServer(t, f)
+	c := newClient(t, s)
+	// 手动修改游戏目录路径后扫描仍工作
+	resp, _, _ := c.do("POST", "/api/config/update", map[string]any{
+		"paths": map[string]any{"gameDir": f.gameDir},
+	}, nil)
+	if resp.StatusCode != 200 {
+		t.Errorf("config update status = %d", resp.StatusCode)
+	}
+	_, state, _ := c.do("GET", "/api/state", nil, nil)
+	paths := state["paths"].(map[string]any)
+	if paths["manual"].(map[string]any)["gameDir"] != true {
+		t.Errorf("manual flag missing: %v", paths)
+	}
+	// 重新探测不覆盖手动路径
+	resp, _, _ = c.do("POST", "/api/probe/refresh", map[string]any{}, nil)
+	if resp.StatusCode != 200 {
+		t.Errorf("probe status = %d", resp.StatusCode)
+	}
+	// 首页可访问且带 token
+	req, _ := http.NewRequest("GET", c.ts.URL+"/", nil)
+	req.Host = strings.TrimPrefix(c.ts.URL, "http://")
+	resp2, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if resp2.StatusCode != 200 || !strings.Contains(string(body), s.Token()) {
+		t.Errorf("index page missing token, status=%d", resp2.StatusCode)
+	}
+	// 静态资源
+	req, _ = http.NewRequest("GET", c.ts.URL+"/static/app.js", nil)
+	req.Host = strings.TrimPrefix(c.ts.URL, "http://")
+	resp3, _ := http.DefaultClient.Do(req)
+	if resp3.StatusCode != 200 {
+		t.Errorf("static status = %d", resp3.StatusCode)
+	}
+}
+
+func toStrings(v any) []string {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(arr))
+	for _, x := range arr {
+		out = append(out, x.(string))
+	}
+	return out
+}
+
+func indexOf(list []string, s string) int {
+	for i, v := range list {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
