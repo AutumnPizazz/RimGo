@@ -1021,15 +1021,23 @@ function openSortPreview(res) {
     </div>
   </div>`;
   document.body.appendChild(modal);
-  $('#cancelSort', modal).onclick = () => modal.remove();
+  const closeSort = () => {
+    document.removeEventListener('keydown', onSortKey);
+    modal.remove();
+  };
+  const onSortKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); closeSort(); } };
+  document.addEventListener('keydown', onSortKey);
+  $('#cancelSort', modal).onclick = closeSort;
+  modal.onclick = (ev) => { if (ev.target === modal) closeSort(); };
   $('#confirmSort', modal).onclick = () => {
     state.active = after.slice();
     setDirty(true);
-    modal.remove();
+    closeSort();
     state.page = 'mods';
     render();
     toast('已替换草稿，尚未写入 ModsConfig.xml', 'ok');
   };
+  $('#cancelSort', modal).focus();
 }
 
 async function saveActive() {
@@ -1072,12 +1080,7 @@ async function handleSaveError(e, isSave) {
     message += '\n' + e.officialCheck.detail;
   }
   let confirmLabel = '仍然保存';
-  let extra = {};
   let next = {};
-  if (reason === 'game_running') {
-    showError(e);
-    return null;
-  }
   if (reason === 'config_missing' || (e.officialCheck && e.officialCheck.configMissing)) {
     title = 'ModsConfig.xml 不存在';
     message = '当前的游戏数据目录里没有 ModsConfig.xml。\n确认后会新建一份：version 取游戏版本，knownExpansions 取探测到的官方 DLC，activeMods 取当前列表。\n\n确认新建吗？';
@@ -1105,9 +1108,6 @@ async function handleSaveError(e, isSave) {
   }
   const ok = await confirmOrCancel(message, { title, confirmLabel, danger: true });
   if (!ok) return null;
-  if (isSave) return next;
-  // 非保存路径（如恢复备份）：直接重试一次
-  if (extra && Object.keys(extra).length) return extra;
   return next;
 }
 
