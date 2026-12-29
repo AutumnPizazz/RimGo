@@ -9,7 +9,7 @@ cmd/rimgo/            入口：解析参数、启动 HTTP 服务、打开浏览�
 internal/rimworld/     领域层：模组模型、About.xml / ModsConfig.xml / LoadFolders.xml 解析
 internal/sort/         排序：约束收集、拓扑排序、冲突和环诊断
 internal/scan/         扫描：三平台路径探测、本地与工坊模组发现
-internal/store/        存储：配置方案、备份记录、应用配置
+internal/store/        存储：配置方案、备份记录、应用配置与模组 About 文件物理禁用切换
 internal/server/       HTTP：JSON API、静态资源、本地服务防护
 internal/server/web/    原生前端源码，直接通过 embed 打进二进制
 ```
@@ -36,12 +36,12 @@ internal/server/web/    原生前端源码，直接通过 embed 打进二进制
 
 ## 配置和状态
 
-应用文件放在 `os.UserConfigDir()/rimgo/`（Linux `~/.config/rimgo`，Windows `%APPDATA%\rimgo`，macOS `~/Library/Application Support/rimgo`），不写进游戏目录；结构见 `03-data-and-paths.md`。游戏侧只读写配置指定的 `ModsConfig.xml` 和备份，扫描阶段只读模组目录。
+应用文件放在 `os.UserConfigDir()/rimgo/`（Linux `~/.config/rimgo`，Windows `%APPDATA%\rimgo`，macOS `~/Library/Application Support/rimgo`），不写进游戏目录；结构见 `03-data-and-paths.md`。游戏侧读写配置指定的 `ModsConfig.xml` 和备份；模组物理禁用/解除只重命名对应模组目录里的 `About.xml` 与 `About.xml.disabled`，不改写 `ModsConfig.xml`；扫描本身只读模组元数据。
 
 ## 并发与文件监听
 
-同一时间只允许一个写入操作，用进程内互斥锁串行化。扫描结果按目录 mtime 和缓存文件缓存，不做后台文件监听；用户点刷新时重新扫描，避免和游戏同时写目录的竞态。监听端口更新与 Host 校验使用同一互斥锁下的端口快照，避免启动阶段读取尚在更新的端口。
+同一时间只允许一个写入操作，`ModsConfig.xml` 写入和模组物理禁用改名共用进程内互斥锁串行化。扫描结果按目录 mtime 和缓存文件缓存，不做后台文件监听；用户点刷新时重新扫描，物理禁用/解除成功后由服务端立即重新扫描，避免和游戏同时写目录的竞态。监听端口更新与 Host 校验使用同一互斥锁下的端口快照，避免启动阶段读取尚在更新的端口。
 
 ## 错误处理
 
-面向用户的错误统一为 `{code, message, detail}`：`message` 用中文描述发生什么，`detail` 给可定位的路径或原因。前端按 `code` 做提示，不解析 `message`。写文件失败时不改变原文件，临时文件会清理，见 `05-safe-writes.md`。
+面向用户的错误统一为 `{code, message, detail}`：`message` 用中文描述发生什么，`detail` 给可定位的路径或原因。前端按 `code` 做提示，不解析 `message`。写文件失败时不改变原文件，临时文件会清理；物理禁用按单个模组返回成功或失败明细，见 `05-safe-writes.md`。

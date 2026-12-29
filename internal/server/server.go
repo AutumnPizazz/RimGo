@@ -219,6 +219,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/config/update", s.guard(s.handleConfigUpdate, true))
 	mux.HandleFunc("/api/probe/refresh", s.guard(s.handleProbe, true))
 	mux.HandleFunc("/api/mods", s.guard(s.handleMods, false))
+	mux.HandleFunc("/api/mods/physical", s.guard(s.handleModsPhysical, true))
 	mux.HandleFunc("/api/preview", s.guard(s.handlePreview, false))
 	mux.HandleFunc("/api/scan", s.guard(s.handleScan, true))
 	mux.HandleFunc("/api/active", s.guard(s.handleActive, false))

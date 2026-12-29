@@ -258,6 +258,92 @@ try {
   await page.locator('#clearActiveBtn').click();
   await page.waitForFunction(() => document.querySelectorAll('#activeList .mod-row').length === 304);
 
+  const modDisabled = async id => page.evaluate(async id => {
+    const data = await (await fetch('/api/mods')).json();
+    const mod = data.mods.find(item => item.packageId === id);
+    return !!(mod && mod.disabled);
+  }, id);
+
+  await page.locator('#librarySearch').fill('ui.catalog.59');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 10);
+  await page.locator('#libraryList [data-select="ui.catalog.598"]').click();
+  await page.locator('#libraryList [data-select="ui.catalog.599"]').click({modifiers: ['Control']});
+  assert.equal(await page.locator('#selectionBar [data-bulk="physical-disable"]').textContent(), '物理禁用（2）');
+  await page.locator('#selectionBar [data-bulk="physical-disable"]').click();
+  await page.locator('#confirmCancel').waitFor();
+  assert.equal(await page.locator('.modal h3').textContent(), '物理禁用模组');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'confirmCancel');
+  assert.match(await page.locator('#confirmMessage').textContent(), /About\.xml\.disabled/);
+  assert.match(await page.locator('#confirmMessage').textContent(), /不会删除模组文件/);
+  await page.locator('#confirmCancel').click();
+  await page.locator('#confirmCancel').waitFor({state: 'detached'});
+  assert.equal(await modDisabled('ui.catalog.598'), false);
+  assert.match(await page.locator('#selectionBar').textContent(), /模组库已选 2 项/);
+  await page.locator('#selectionBar [data-bulk="physical-disable"]').click();
+  await page.locator('#confirmOk').click();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('已物理禁用 2 项'));
+  assert.equal(await modDisabled('ui.catalog.598'), true);
+  assert.equal(await modDisabled('ui.catalog.599'), true);
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  assert.match(await page.locator('#libraryList [data-id="ui.catalog.598"]').textContent(), /物理禁用/);
+  assert.equal(await page.locator('#libraryList [data-id="ui.catalog.598"] [data-enable]').isDisabled(), true);
+
+  await page.locator('#libraryPhysical').selectOption('disabled');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 2);
+  await page.locator('#libraryList .mod-select').first().click();
+  await page.keyboard.press('Control+a');
+  assert.equal(await page.locator('#selectionBar [data-bulk="physical-enable"]').textContent(), '解除物理禁用（2）');
+  assert.equal(await page.locator('#selectionBar [data-bulk="enable"]').isDisabled(), true);
+  await page.locator('#selectionBar [data-bulk="physical-enable"]').click();
+  await page.locator('#confirmOk').click();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('已解除物理禁用 2 项'));
+  assert.equal(await modDisabled('ui.catalog.598'), false);
+  assert.equal(await modDisabled('ui.catalog.599'), false);
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 0);
+  await page.locator('#clearLibraryBtn').click();
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length > 200);
+
+  await page.locator('#libraryMode').selectOption('all');
+  await page.locator('#librarySearch').fill('ui.catalog.100');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
+  await page.locator('#libraryList .mod-select').click();
+  assert.equal(await page.locator('#selectionBar [data-bulk="physical-disable"]').textContent(), '物理禁用（1）');
+  await page.locator('#selectionBar [data-bulk="physical-disable"]').click();
+  await page.locator('#confirmOk').waitFor();
+  assert.match(await page.locator('#confirmMessage').textContent(), /启用草稿中/);
+  assert.match(await page.locator('#confirmMessage').textContent(), /同时从草稿移除/);
+  await page.locator('#confirmOk').click();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('已物理禁用 1 项，并从草稿移除 1 项'));
+  await page.waitForFunction(() => document.querySelector('#activeCount').textContent.includes('/ 303'));
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.100"]').count(), 0);
+  assert.equal(await modDisabled('ui.catalog.100'), true);
+  assert.match(await page.locator('#libraryList [data-id="ui.catalog.100"]').textContent(), /物理禁用/);
+  await page.locator('#libraryList .mod-select').click();
+  assert.equal(await page.locator('#selectionBar [data-bulk="physical-enable"]').textContent(), '解除物理禁用（1）');
+  await page.locator('#selectionBar [data-bulk="physical-enable"]').click();
+  await page.locator('#confirmOk').click();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('已解除物理禁用 1 项'));
+  assert.equal(await page.locator('#activeCount').textContent().then(text => text.includes('/ 303')), true);
+  assert.equal(await modDisabled('ui.catalog.100'), false);
+  await page.locator('#libraryList .mod-select').click();
+  assert.match(await page.locator('#selectionBar').textContent(), /物理禁用（1）/);
+  await page.locator('#clearLibraryBtn').click();
+  await page.locator('#libraryMode').selectOption('inactive');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length > 200);
+
+  await page.locator('#libraryMode').selectOption('all');
+  await page.locator('#librarySearch').fill('Workshop Duplicate');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
+  await page.locator('#libraryList .mod-select').click();
+  await page.locator('#selectionBar [data-bulk="physical-disable"]').click();
+  await page.locator('#confirmCancel').waitFor();
+  assert.match(await page.locator('#confirmMessage').textContent(), /工坊/);
+  assert.match(await page.locator('#confirmMessage').textContent(), /Steam/);
+  await page.locator('#confirmCancel').click();
+  await page.locator('#clearLibraryBtn').click();
+  await page.locator('#libraryMode').selectOption('inactive');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length > 200);
+
   // 各低频页面在窄窗也不横向溢出，路径输入不触发写文件。
   await page.setViewportSize({width: 375,height: 740});
   for (const pageName of ['diagnostics','profiles','backups','settings']) { await navigate(pageName); await noOverflow(); await screenshot(`page-${pageName}`); }
@@ -267,5 +353,5 @@ try {
   const backups = await page.evaluate(async () => (await (await fetch('/api/backups')).json()).backups);
   assert.deepEqual(backups, []);
   assert.deepEqual(errors, []);
-  console.log('通过：600 项模组夹具、305 项启用列表、长名称、缺失/重复副本、键盘选中、多选批量启停移动与整组拖拽、滚动保持、分栏指针/键盘、密度和六种窗口尺寸；所有操作均未写入游戏。');
+  console.log('通过：600 项模组夹具、305 项启用列表、长名称、缺失/重复副本、键盘选中、多选批量启停移动与整组拖拽、物理禁用筛选与批量解除及草稿移除、滚动保持、分栏指针/键盘、密度和六种窗口尺寸；所有操作均未写入游戏。');
 } finally { await browser.close(); }

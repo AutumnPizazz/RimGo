@@ -32,7 +32,7 @@ function renderDiagnosticCards(items) {
       <div class="diagnostic-heading"><strong>${esc(d.message)}</strong>${id ? `<button class="small" data-jump="${esc(id)}">定位模组</button>` : ''}</div>
       <div class="diagnostic-mods">${(d.mods || []).map(mod => `<button class="link-button" data-jump="${esc(mod)}">${esc(activeDisplayName(mod))}</button>`).join('<span class="muted"> · </span>')}</div>
       ${d.suggestion ? `<p class="note">建议：${esc(d.suggestion)}</p>` : ''}
-      ${(d.suggestMods || []).length ? `<button class="small" data-quickfix="${index}">${esc(d.suggestion || '启用缺失依赖')}</button>` : ''}
+      ${(d.suggestMods || []).some(id => { const entry = activeEntry(id); return !(entry && entry.disabled); }) ? `<button class="small" data-quickfix="${index}">${esc(d.suggestion || '启用缺失依赖')}</button>` : ''}
       <details class="technical-detail"><summary>技术详情</summary><code>${esc(d.code)}</code>${d.detail ? `<p class="note">${esc(d.detail)}</p>` : ''}${d.source ? `<p class="note">来源：${esc(d.source)}</p>` : ''}<p class="note">${esc((d.mods || []).join(', '))}</p></details>
     </article>`;
   }).join('') || '<div class="empty-state">没有此类问题。<p class="note">诊断基于当前草稿；没有发现问题不代表所有模组组合都经过游戏验证。</p></div>';
@@ -106,7 +106,11 @@ function bindDiagnosticActions(root) {
   $$('[data-quickfix]', root).forEach(btn => { btn.onclick = async () => {
     const d = state.diagnostics[Number(btn.dataset.quickfix)];
     if (!d) return;
-    const mods = (d.suggestMods || []).filter(id => !state.active.some(item => normId(item) === normId(id)));
+    const mods = (d.suggestMods || []).filter(id => {
+      if (state.active.some(item => normId(item) === normId(id))) return false;
+      const entry = activeEntry(id);
+      return !(entry && entry.disabled);
+    });
     if (!mods.length) return;
     if (!await confirmOrCancel('将以下模组加入启用草稿：\n' + mods.map(activeDisplayName).join('\n'), {title: '启用缺失依赖', confirmLabel: '加入草稿'})) return;
     state.active.push(...mods);

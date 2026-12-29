@@ -26,6 +26,7 @@ const state = {
   libraryFilter: '',
   librarySource: 'ALL',
   libraryMode: 'inactive',
+  libraryPhysical: 'ALL',
   librarySelection: [],
   activeSelection: [],
   selectionAnchor: null,

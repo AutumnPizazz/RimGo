@@ -30,7 +30,7 @@
 
 扫描只关心元数据，不索引 `Defs/` 和贴图：
 
-- 模组根目录下必须有 `About/About.xml`（游戏本体是 `Data/<模块>/About/About.xml`）。只有 `About/About.xml.disabled` 时仍算已安装模组，标记为“物理禁用”：照常解析元数据但视作未启用；第一版不提供改名的物理切换，启用和停用只通过 `activeMods` 表达。
+- 模组根目录下必须有 `About/About.xml`（游戏本体是 `Data/<模块>/About/About.xml`）。只有 `About/About.xml.disabled` 时仍算已安装模组，标记为“物理禁用”：照常解析元数据，但不能通过普通“启用”加入启用草稿。RimGo 支持对本地和工坊模组执行物理禁用/解除，即重命名 `About.xml` 与 `About.xml.disabled`；官方 `LUDEON` 模块禁止操作；两个文件同时存在时报告冲突，不自动删除或覆盖；解除物理禁用不会自动加入启用列表。
 - 官方模块缺失 `About.xml` 时，从 `<游戏目录>/Data/Core/Defs/Misc/ExpansionDefs/ExpansionDefs.xml` 兜底读取 packageId、名称和描述。
 - `About/Preview.png` 作为缩略图；`LoadFolders.xml` 只读 1.7 相关条目，用于判断模组是否包含当前版本内容，不展开文件级覆盖计算。
 - 工坊模组的目录名记录为 `workshopId`。不处理只有 `.rsc` 文件、没有 `About/About.xml` 的场景模组。
@@ -52,7 +52,7 @@
 
 - `version`、`knownExpansions` 和其他未知节点必须原样保留。早期外部管理器写回时曾丢掉这两个节点，导致游戏启动后把拥有的 DLC 全部追加到列表末尾。
 - `activeMods` 保留每个 ID 的原始大小写，比较时忽略大小写；写入时只替换该节点的内容。写出的 XML 使用 4 空格缩进、UTF-8 无 BOM 和标准 XML 声明，保持可读即可。
-- 启用列表里找不到模组目录的 ID 原样保留，不自动删除，只在诊断中报告缺失。多个模组使用同一 packageId 时也仍报告重复。
+- 启用列表里找不到模组目录的 ID 原样保留，不自动删除，只在诊断中报告缺失。多个模组使用同一 packageId 时也仍报告重复。物理禁用不会改写 `ModsConfig.xml`；界面确认后会从当前启用草稿移除对应项，写入游戏仍由用户保存草稿触发。
 - 解析和写回按 ID 是否带 `_steam` 后缀选择副本：裸 ID 的来源优先级为 LUDEON → LOCAL → STEAM_WORKSHOP；带 `_steam` 后缀时工坊副本优先；同来源多副本按路径稳定排序取第一个。`_steam` 后缀写回时原样保留，比较启用状态时忽略它。
 - `ModsConfig.xml` 不存在时可在用户明确确认后新建：`version` 取 `Version.txt`，`knownExpansions` 取探测到的官方 DLC，`activeMods` 取当前列表。
 - 游戏退出时会用内存中的列表覆盖文件，写入前必须检测游戏是否运行，见 `05-safe-writes.md`。
