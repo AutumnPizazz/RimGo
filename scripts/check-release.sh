@@ -40,4 +40,4 @@ for target in "${RIMGO_TARGETS[@]}"; do
   fi
   echo "$target 通过"
 done
-echo "分发验收通过；Windows/macOS 实机项见 docs/08-release-checklist.md"
+echo "分发验收通过；Windows/macOS 实机项见 docs/release-checklist.md"

@@ -4,12 +4,12 @@
 
 项目名 RimGo，仓库名 `rimgo`，可执行文件 `rimgo`，应用数据目录 `rimgo`。
 
-RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前已完成 M1–M3 的核心实现（领域层、扫描、排序、存储、HTTP 服务与内嵌 WebUI），M4 跨平台打磨进行中。设计文档在 `docs/`，先读 `docs/01-overview.md`、`docs/02-architecture.md`；发布验收与实机清单见 `docs/08-release-checklist.md`。
+RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前已完成 M1–M3 和 WebUI 工作台改造，M4 自动验收已通过，Windows/macOS 实机项待确认。设计文档在 `docs/`，先读 `docs/overview.md`、`docs/architecture.md`；已确定决策见 `docs/decisions.md`，发布验收与实机清单见 `docs/release-checklist.md`。
 
 ## 约定
 
 - 领域层（`internal/rimworld`、`internal/sort`）只依赖 Go 标准库，不依赖 HTTP 或 UI 概念；UI、CLI 都复用这一层。
-- 所有写 `ModsConfig.xml` 的路径必须经过 `internal/store` 的备份与原子写入流程，见 `docs/05-safe-writes.md`。
+- 所有写 `ModsConfig.xml` 的路径必须经过 `internal/store` 的备份与原子写入流程，见 `docs/safe-writes.md`。
 - 前端使用原生 HTML/CSS/JS，构建产物用 `go:embed` 内嵌；不依赖外部 CDN。
 - 写 `ModsConfig.xml` 时保留 `version`、`knownExpansions` 及其他未知节点，只替换 `activeMods`。
 - 只针对 RimWorld 1.7，不做 1.4–1.6 的兼容分支；`About.xml` 的版本化字段只取 `<v1.7>` 块。
@@ -17,7 +17,7 @@ RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系
 - 许可证是 MITNC-1.0（MIT + NO CLAUDE），修改或分发时不要删掉 `LICENSE` 里的排除条款和版权行。
 - 社区规则用 RimSort 的 `communityRules.json` 格式，只作为软约束，第一版不内置规则快照。
 - 跨平台逻辑要能在 Linux 上用注入平台名和临时目录夹具测试，不依赖 Windows 实机。
-- 未决定的事项列在 `docs/07-roadmap.md`，不要在没有用户确认时自行选定。
+- 未决定的事项列在 `docs/roadmap.md`，不要在没有用户确认时自行选定。
 - Linux 统一验收用 `scripts/check-linux.sh`，分发验收用 `scripts/check-release.sh`；目标矩阵共用 `scripts/targets.sh`。可选 Chromium 验收由 `RIMGO_BROWSER_TEST=1` 启用，不是应用运行依赖。
-- WebUI 的设计边界和“尚不在设计”中的能力见 `docs/06-ui.md`；不要自行扩大到分组、下载或排序算法改造。
+- WebUI 的设计边界和“尚不在设计”中的能力见 `docs/ui.md`；不要自行扩大到分组、下载或排序算法改造。
 - 前端分栏比例与密度仅在页面会话内保留；副本名称、路径及缩略图复用领域层副本选择，不在前端另设优先级。

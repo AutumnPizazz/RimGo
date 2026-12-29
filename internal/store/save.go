@@ -88,7 +88,7 @@ type SaveOutcome struct {
 	ProcessUncertain bool `json:"processUncertain,omitempty"`
 }
 
-// SaveModsConfig 按 docs/05-safe-writes.md 的流程写回 ModsConfig.xml：
+// SaveModsConfig 按 docs/safe-writes.md 的流程写回 ModsConfig.xml：
 //  1. 检查游戏是否运行；
 //  2. 官方内容校验与存在性检查（必要时要求确认）；
 //  3. 读取并解析现有配置，只替换 activeMods；
