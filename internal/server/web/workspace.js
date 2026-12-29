@@ -36,6 +36,7 @@ function renderWorkspace() {
       </div>
     </div>
     ${state.state && state.state.configMissing ? '<div class="unsaved">ModsConfig.xml 不存在，保存前需要确认新建。</div>' : ''}
+    ${renderLocateNotice()}
     <div class="workspace-mobile-tabs" role="tablist" aria-label="模组列表">
       <button role="tab" data-workspace-tab="library" aria-selected="${state.workspaceTab === 'library'}">模组库</button>
       <button role="tab" data-workspace-tab="active" aria-selected="${state.workspaceTab === 'active'}">启用顺序（${state.active.length}）</button>
@@ -52,11 +53,12 @@ function renderWorkspace() {
       <section class="mod-pane active-pane" aria-labelledby="activeTitle">
         <div class="pane-header"><div class="pane-title"><h2 id="activeTitle">启用顺序 <span class="tag">草稿</span></h2><span class="note">越靠上越早加载</span></div>
           <input type="search" id="modsSearch" aria-label="搜索启用列表" placeholder="名称、作者或 packageId" value="${esc(state.filter)}">
-          <div class="pane-filter"><select id="sourceFilter" aria-label="启用列表来源">${sourceOptions(state.sourceFilter)}</select><span class="note" id="activeCount"></span><button id="clearActiveBtn" class="small">清除筛选</button></div>
+          <div class="pane-filter"><select id="sourceFilter" aria-label="启用列表来源">${sourceOptions(state.sourceFilter)}</select><select id="problemFilter" aria-label="启用列表问题筛选">${[['ALL','全部状态'],['error','有错误'],['warning','有警告'],['missing','缺失模组']].map(([key,label]) => `<option value="${key}" ${state.activeProblem === key ? 'selected' : ''}>${label}</option>`).join('')}</select><span class="note" id="activeCount"></span><button id="clearActiveBtn" class="small">清除筛选</button></div>
         </div>
         <div class="mod-list" id="activeList" role="list" aria-label="启用顺序列表" data-scroll="active"></div>
       </section>
     </div>
+    <div id="issuePanel">${renderIssuePanel()}</div>
     <div class="workspace-note note">拖拽手柄调整顺序；筛选后序号仍是真实加载位置。启用新模组默认追加末尾。${state.notes.length ? `<button id="scanNotesBtn" class="small">扫描提示（${state.notes.length}）</button>` : ''}</div>
   </div>`;
 }
@@ -78,7 +80,7 @@ function renderModRow(id, idx, m, library = false) {
   if (errors) tags.push(`<span class="tag err" title="${esc(diags.map(d => d.message).join('\n'))}">错误 ${errors}</span>`);
   else if (warnings) tags.push(`<span class="tag warn" title="${esc(diags.map(d => d.message).join('\n'))}">警告 ${warnings}</span>`);
   const name = m ? (m.name || m.packageId || '无法解析的模组') : id;
-  return `<div class="row mod-row ${selected ? 'selected' : ''}" role="listitem" data-index="${idx}" data-id="${esc(id)}" data-path="${esc(m && m.path || '')}">
+  return `<div class="row mod-row ${selected ? 'selected' : ''} ${state.locate && normId(state.locate.id) === key ? 'located' : ''}" role="listitem" data-index="${idx}" data-id="${esc(id)}" data-path="${esc(m && m.path || '')}">
     ${library ? '' : `<span class="grab" draggable="true" title="拖拽调整加载顺序">⠿</span><span class="load-index">${String(idx + 1).padStart(3, '0')}</span>`}
     <button class="mod-select grow" id="${library ? 'library' : 'active'}-select-${esc(encodeURIComponent(library ? m.path : id))}" data-select="${esc(id)}" title="${esc(name)}"><span class="name">${esc(name)}</span><span class="meta">${esc(m ? (m.author || m.packageId || m.path) : '未找到模组目录；ID 会原样保留')}</span></button>
     <div class="row-indicators">${m ? `<span class="source-label ${sourceClass(m)}">${esc(sourceLabel(m))}</span>` : ''}${tags.join('')}</div>
@@ -91,7 +93,7 @@ function renderWorkspaceLists() {
   const library = libraryMods();
   const visibleLibrary = library.filter(m => matchesMod(m, m.packageId, state.libraryFilter, state.librarySource));
   const visibleActive = state.active.map((id, idx) => ({id, idx, mod: activeEntry(id)}))
-    .filter(({id, mod}) => matchesMod(mod, id, state.filter, state.sourceFilter));
+    .filter(({id, mod}) => matchesMod(mod, id, state.filter, state.sourceFilter) && matchesProblem(id));
   const lib = $('#libraryList'), active = $('#activeList');
   if (!lib || !active) return;
   const scroll = [lib.scrollTop, active.scrollTop];
@@ -113,6 +115,9 @@ function selectWorkspaceRow(row) {
 function bindWorkspace() {
   renderWorkspaceLists();
   bindDetail();
+  bindIssuePanel();
+  if ($('#clearLocateBtn')) $('#clearLocateBtn').onclick = () => locateMod(state.locate.id, true);
+  if ($('#dismissLocateBtn')) $('#dismissLocateBtn').onclick = () => { state.locate = null; render(); };
   $('#showDetailBtn').onclick = () => { state.detailOpen = !state.detailOpen; render(); };
   $('#applySortBtn').onclick = async () => {
     try { openSortPreview(await api('/api/sort', {method: 'POST', body: {activeMods: state.active}})); }
@@ -126,10 +131,11 @@ function bindWorkspace() {
   $('#librarySearch').oninput = e => { state.libraryFilter = e.target.value; renderWorkspaceLists(); };
   $('#librarySource').onchange = e => { state.librarySource = e.target.value; renderWorkspaceLists(); };
   $('#libraryMode').onchange = e => { state.libraryMode = e.target.value; renderWorkspaceLists(); };
+  $('#problemFilter').onchange = e => { state.activeProblem = e.target.value; renderWorkspaceLists(); };
   $('#modsSearch').oninput = e => { state.filter = e.target.value; renderWorkspaceLists(); };
   $('#sourceFilter').onchange = e => { state.sourceFilter = e.target.value; renderWorkspaceLists(); };
   $('#clearLibraryBtn').onclick = () => { state.libraryFilter = ''; state.librarySource = 'ALL'; render(); $('#librarySearch').focus(); };
-  $('#clearActiveBtn').onclick = () => { state.filter = ''; state.sourceFilter = 'ALL'; render(); $('#modsSearch').focus(); };
+  $('#clearActiveBtn').onclick = () => { state.filter = ''; state.sourceFilter = 'ALL'; state.activeProblem = 'ALL'; render(); $('#modsSearch').focus(); };
   $$('[data-workspace-tab]').forEach(btn => { btn.onclick = () => { state.workspaceTab = btn.dataset.workspaceTab; render(); }; });
   const notesBtn = $('#scanNotesBtn');
   if (notesBtn) notesBtn.onclick = () => confirmDialog(state.notes.join('\n'), {title: '扫描提示', confirmLabel: '知道了'});

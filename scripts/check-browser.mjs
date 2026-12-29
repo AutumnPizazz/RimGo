@@ -124,6 +124,19 @@ try {
   await navigate('profiles');
   await navigate('mods');
   assert.equal(await page.locator('#modDetail h2').textContent(), 'Consumer');
+  await page.locator('#modsSearch').fill('Harmony');
+  await page.locator('#issueErrors').click();
+  await page.locator('#issueDrawer [data-jump="test.consumer"]').first().click();
+  assert.match(await page.locator('#locateNotice').textContent(), /被筛选条件隐藏/);
+  assert.deepEqual(await activeIDs(), ['brrainz.harmony']);
+  await page.locator('#clearLocateBtn').click();
+  assert.equal(await page.locator('#activeList .selected').getAttribute('data-id'), 'test.consumer');
+  await page.locator('#problemFilter').selectOption('error');
+  assert.deepEqual(await activeIDs(), ['test.consumer', 'test.dep']);
+  await page.locator('#problemFilter').selectOption('ALL');
+  await page.locator('#issueToggle').click();
+  await page.locator('#dismissLocateBtn').click();
+  console.log('通过：问题抽屉、错误筛选、隐藏目标提示及明确清除筛选后定位。');
   await assertUnwritten();
   if (process.env.RIMGO_BROWSER_ARTIFACT_DIR) {
     await mkdir(process.env.RIMGO_BROWSER_ARTIFACT_DIR, {recursive: true});
@@ -176,6 +189,10 @@ try {
   await page.locator('#applySortBtn').click();
   await page.locator('#cancelSort').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'cancelSort');
+  assert.match(await page.locator('#sortSummary').textContent(), /2 项位置变化/);
+  assert.equal(await page.locator('#sortList .row:visible').count(), 2);
+  await page.locator('#sortChangesOnly').uncheck();
+  assert.equal(await page.locator('#sortList .row:visible').count(), 5);
   await page.keyboard.press('Escape');
   assert.deepEqual(await activeIDs(), initialOrder);
   await page.locator('#applySortBtn').click();

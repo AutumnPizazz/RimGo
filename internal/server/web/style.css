@@ -178,3 +178,45 @@ summary { cursor: pointer; font-weight: 600; }
   [data-mobile-tab=active] .library-pane, [data-mobile-tab=library] .active-pane { display: none; }
   .mod-row { flex-wrap: nowrap; }
 }
+
+/* 问题和排序差异在当前操作上下文中展示。 */
+#issuePanel { flex: none; min-height: 0; }
+.issue-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.issue-bar button { border-color: transparent; }
+.issue-error { color: var(--danger); }
+.issue-warning { color: var(--warning); }
+.issue-drawer { max-height: 29dvh; overflow: auto; padding: 12px; border: 1px solid var(--border); border-top: 0; background: var(--panel); }
+.issue-filters { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; }
+.diagnostic-heading { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.diagnostic-heading button { flex: none; }
+.diagnostic-mods { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
+.link-button { border: 0; padding: 1px 0; color: var(--accent); background: none; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
+.link-button:hover { text-decoration: underline; background: none; }
+.technical-detail { padding: 5px 0 0; border: 0; font-size: 12px; color: var(--muted); }
+.technical-detail summary { font-weight: 400; }
+.technical-detail code { display: block; margin-top: 8px; }
+.locate-notice { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #bcd0f6; border-radius: var(--radius); background: var(--accent-soft); font-size: 12px; flex: none; }
+.locate-notice span { flex: 1; overflow-wrap: anywhere; }
+.mod-row.located { box-shadow: inset 3px 0 var(--accent); }
+.pane-filter { flex-wrap: wrap; }
+.sort-modal { max-width: 960px; display: flex; flex-direction: column; overflow: hidden; }
+.sort-modal > div:first-child { flex: none; }
+.sort-modal h3 { margin: 5px 0 8px; }
+.sort-modal p { margin: 5px 0; }
+.sort-content { overflow: auto; min-height: 0; }
+.sort-position { width: 110px; flex: none; font: 12px ui-monospace, monospace; color: var(--muted); }
+.sort-row { padding: 10px 12px; }
+.sort-row[hidden] { display: none; }
+.sort-table-heading { display: flex; gap: 12px; font-size: 12px; color: var(--muted); padding: 10px 12px; }
+.sort-table-heading span:first-child { width: 110px; }
+.sort-modal .actions { flex: none; padding-top: 12px; border-top: 1px solid var(--border); }
+@media (max-width: 700px) {
+  .issue-bar { gap: 3px; padding: 5px; flex-wrap: wrap; }
+  .issue-bar > .note { display: none; }
+  .issue-bar button { padding: 4px 6px; }
+  .issue-drawer { max-height: 25dvh; }
+  .locate-notice { flex-wrap: wrap; }
+  .sort-position { width: 75px; }
+  .sort-row { flex-wrap: nowrap; }
+  .sort-row strong { overflow-wrap: anywhere; }
+}

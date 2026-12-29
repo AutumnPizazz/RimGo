@@ -23,6 +23,10 @@ const state = {
   librarySource: 'ALL',
   libraryMode: 'inactive',
   workspaceTab: 'active',
+  activeProblem: 'ALL',
+  issuesOpen: false,
+  issueSeverity: 'all',
+  locate: null,
   scroll: {},
   profiles: [],
   backups: [],
@@ -236,6 +240,7 @@ async function refreshDiagnostics() {
     updateBadge();
     if (state.page === 'mods') {
       renderWorkspaceLists();
+      updateIssuePanel();
       if (state.detailTab === 'issues' && state.selected) {
         $('#modDetail').innerHTML = renderDetailContent();
         bindDetail();
@@ -285,65 +290,6 @@ function render() {
     next.focus({ preventScroll: true });
     if (selection) next.setSelectionRange(...selection);
   }
-}
-
-function diagBackground(d) {
-  return d.severity === 'error' ? 'sev-error' : d.severity === 'warning' ? 'sev-warning' : 'sev-info';
-}
-
-function renderDiagnosticsPage() {
-  const groups = { error: [], warning: [], info: [] };
-  for (const d of state.diagnostics) (groups[d.severity] || groups.info).push(d);
-  const sevLabel = { error: '错误', warning: '警告', info: '提示' };
-  let html = `<h1>诊断</h1><div class="muted">按错误 → 警告 → 提示排序。点击条目可跳到对应模组。</div>`;
-  for (const sev of ['error', 'warning', 'info']) {
-    html += `<h2>${sevLabel[sev]}（${groups[sev].length}）</h2>`;
-    if (groups[sev].length === 0) {
-      html += '<div class="muted">无</div>';
-      continue;
-    }
-    html += '<div class="list">' + groups[sev].map((d, i) => `
-      <div class="card ${diagBackground(d)}" data-jump="${esc((d.mods || [])[0] || '')}">
-        <div><strong>${esc(d.message)}</strong> <span class="tag">${esc(d.code)}</span></div>
-        ${(d.mods || []).length ? `<div class="meta">模组：${esc(d.mods.join(', '))}</div>` : ''}
-        ${d.detail ? `<div class="note">${esc(d.detail)}</div>` : ''}
-        ${d.source ? `<div class="note">来源：${esc(d.source)}</div>` : ''}
-        ${d.suggestion ? `<div class="form-row"><span class="note">建议：${esc(d.suggestion)}</span>${(d.suggestMods || []).length ? `<button class="small primary" data-quickfix="${esc(sev)}:${i}">${esc(d.suggestion)}</button>` : ''}</div>` : ''}
-      </div>`).join('') + '</div>';
-  }
-  return html;
-}
-
-function bindDiagnosticsPage() {
-  $$('[data-jump]').forEach(el => {
-    el.onclick = (e) => {
-      if (e.target.closest('[data-quickfix]')) return;
-      const id = el.dataset.jump;
-      state.page = 'mods';
-      state.filter = '';
-      render();
-      if (id) openDetail(id);
-    };
-  });
-  $$('[data-quickfix]').forEach(btn => {
-    btn.onclick = async (e) => {
-      e.stopPropagation();
-      const [sev, idxStr] = btn.dataset.quickfix.split(':');
-      const groups = { error: [], warning: [], info: [] };
-      for (const d of state.diagnostics) (groups[d.severity] || groups.info).push(d);
-      const d = groups[sev][Number(idxStr)];
-      if (!d || !(d.suggestMods || []).length) return;
-      const mods = d.suggestMods.filter(id => !state.active.some(x => normId(x) === normId(id)));
-      if (!mods.length) return;
-      const okQuick = await confirmOrCancel('将以下模组加入启用草稿：\n' + mods.join('\n'), { title: '启用缺失依赖', confirmLabel: '加入草稿' });
-      if (!okQuick) return;
-      for (const id of mods) state.active.push(id);
-      setDirty(true);
-      state.page = 'mods';
-      render();
-      toast('已加入启用草稿，尚未保存', 'ok');
-    };
-  });
 }
 
 function renderProfilesPage() {
@@ -788,7 +734,7 @@ function renderDetailContent() {
     </section>
     <section ${state.detailTab !== 'issues' ? 'hidden' : ''}>
     <h3>相关诊断</h3>
-    ${violations.length ? violations.map(d => `<div class="card ${diagBackground(d)}" style="margin-bottom:6px">${esc(d.message)} ${d.detail ? '<div class="note">' + esc(d.detail) + '</div>' : ''}</div>`).join('') : '<div class="muted">无</div>'}
+    <div class="list">${renderDiagnosticCards(violations)}</div>
     </section>
   `;
 }
@@ -798,6 +744,7 @@ function bindDetail() {
   const { id } = state.selected;
   const n = normId(id);
   const panel = $('#modDetail');
+  bindDiagnosticActions(panel);
   for (const [selector, offset] of [['#detailUpBtn', -1], ['#detailDownBtn', 1]]) {
     const btn = $(selector, panel);
     if (btn) btn.onclick = () => {
@@ -872,41 +819,47 @@ function bindDetail() {
 
 function openSortPreview(res) {
   const names = res.names || {};
-  const nameOf = id => names[id] || activeDisplayName(id) || id;
   const before = res.before || [];
   const after = res.after || [];
-  const beforeNorm = before.map(normId);
-  const rows = after.map((id, i) => {
-    const oldIdx = beforeNorm.indexOf(normId(id));
-    const moved = oldIdx !== i;
-    return `<div class="row" style="padding:4px 8px">
-      <span class="muted" style="width:26px;text-align:right">${i + 1}</span>
-      <div class="grow"><span class="${moved ? 'diff-add' : ''}">${esc(nameOf(id))}</span> <span class="note">${esc(id)}</span></div>
-      ${moved ? `<span class="note">原第 ${oldIdx + 1} 位</span>` : ''}
+  const beforeIndex = new Map(before.map((id, index) => [normId(id), index]));
+  let movedCount = 0;
+  const rows = after.map((id, index) => {
+    const old = beforeIndex.get(normId(id));
+    const moved = old !== index;
+    if (moved) movedCount++;
+    return `<div class="row sort-row" data-changed="${moved}">
+      <span class="sort-position">${old === undefined ? '新增' : old + 1} <span aria-hidden="true">→</span> ${index + 1}</span>
+      <div class="grow"><strong>${esc(names[id] || activeDisplayName(id))}</strong><div class="note">${esc(id)}</div></div>
+      <span class="tag ${moved ? 'ok' : ''}">${moved ? '位置变化' : '未变化'}</span>
     </div>`;
   }).join('');
-  const cycleHtml = (res.cycles || []).map(c => `<div class="card sev-error" style="margin-bottom:6px">环：${esc((c.path || []).join(' → '))}<div class="note">被放弃：${esc(c.chosen.from)} → ${esc(c.chosen.to)}（${esc(c.chosen.source)}:${esc(c.chosen.kind)}）</div></div>`).join('');
+  const cycles = (res.cycles || []).map(c => `<div class="card sev-error"><strong>约束冲突</strong><p class="note">${esc((c.path || []).join(' → '))}</p><p class="note">被放弃的规则：${esc(c.chosen.from)} → ${esc(c.chosen.to)}（${esc(c.chosen.source)}:${esc(c.chosen.kind)}）</p></div>`).join('');
   const modal = document.createElement('div');
+  const opener = document.activeElement;
   modal.className = 'modal-backdrop';
-  modal.innerHTML = `<div class="modal">
-    <h3>推荐顺序预览</h3>
-    <div class="note">排序前 ${before.length} 个，排序后 ${after.length} 个。${res.changed ? '顺序有变化。' : '顺序没有变化。'}</div>
-    ${cycleHtml ? '<h3>约束冲突</h3>' + cycleHtml : ''}
-    <div class="list" style="margin-top:10px;max-height:50vh;overflow:auto">${rows}</div>
-    <div class="actions">
-      <button id="cancelSort">取消</button>
-      <button id="confirmSort" class="primary">替换当前草稿</button>
-    </div>
+  modal.innerHTML = `<div class="modal sort-modal" role="dialog" aria-modal="true" aria-labelledby="sortTitle">
+    <div><span class="eyebrow">SORT PREVIEW</span><h3 id="sortTitle">推荐顺序预览</h3><p class="muted" id="sortSummary">共 ${after.length} 项 · ${movedCount} 项位置变化 · ${(res.cycles || []).length} 处约束冲突</p><p class="note">仅替换当前草稿，不会立即写入游戏，也不会修复缺失文件。</p></div>
+    <label class="form-row"><input type="checkbox" id="sortChangesOnly" ${movedCount ? 'checked' : ''}> 只看位置变化</label>
+    <div class="sort-content">${cycles}<div class="sort-table-heading"><span>旧位置 → 新位置</span><span>模组</span></div><div class="list" id="sortList">${rows}</div><div id="sortEmpty" class="empty-state hidden">没有位置变化。</div></div>
+    <div class="actions"><button id="cancelSort">取消</button><button id="confirmSort" class="primary">应用到草稿</button></div>
   </div>`;
   document.body.appendChild(modal);
   const closeSort = () => {
     document.removeEventListener('keydown', onSortKey);
     modal.remove();
+    if (opener && opener.isConnected) opener.focus({preventScroll: true});
   };
-  const onSortKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); closeSort(); } };
+  const onSortKey = event => { if (event.key === 'Escape') { event.preventDefault(); closeSort(); } };
   document.addEventListener('keydown', onSortKey);
+  const filter = () => {
+    const onlyChanges = $('#sortChangesOnly', modal).checked;
+    $$('#sortList .row', modal).forEach(row => { row.hidden = onlyChanges && row.dataset.changed === 'false'; });
+    $('#sortEmpty', modal).classList.toggle('hidden', !onlyChanges || movedCount > 0);
+  };
+  $('#sortChangesOnly', modal).onchange = filter;
+  filter();
   $('#cancelSort', modal).onclick = closeSort;
-  modal.onclick = (ev) => { if (ev.target === modal) closeSort(); };
+  modal.onclick = event => { if (event.target === modal) closeSort(); };
   $('#confirmSort', modal).onclick = () => {
     state.active = after.slice();
     setDirty(true);
