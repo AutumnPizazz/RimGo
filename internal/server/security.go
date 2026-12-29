@@ -33,22 +33,19 @@ func (s *Server) isAllowedHost(host string) bool {
 	if h != "127.0.0.1" && h != "localhost" && h != "::1" {
 		return false
 	}
+	// 监听成功后可能调用 SetPort；校验使用同一同步快照。
+	s.mu.RLock()
+	listenPort := s.port
+	s.mu.RUnlock()
 	// 只要 Host 是环回地址即可；端口必须与当前监听端口一致（若已知）。
-	if s.port > 0 && port != s.portString() {
+	if listenPort > 0 && port != itoa(listenPort) {
 		return false
 	}
-	if s.port == 0 && port == "" {
+	if listenPort == 0 && port == "" {
 		// 端口尚未确定时允许带端口的环回请求
 		return false
 	}
 	return true
-}
-
-func (s *Server) portString() string {
-	if s.port <= 0 {
-		return "0"
-	}
-	return itoa(s.port)
 }
 
 func itoa(n int) string {
