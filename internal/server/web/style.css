@@ -87,8 +87,6 @@ summary { cursor: pointer; font-weight: 600; }
 .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 24px; max-width: 560px; width: 100%; max-height: 85dvh; overflow: auto; box-shadow: 0 20px 80px #16243a33; }
 .modal h3 { font-size: 18px; margin-top: 0; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.kv { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 16px; align-items: start; }
-.kv input, .kv select, .kv textarea { width: 100%; }
 .diff-add { color: var(--ok); }
 .diff-del { color: var(--danger); text-decoration: line-through; }
 .actions-row { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -207,17 +205,36 @@ summary { cursor: pointer; font-weight: 600; }
 .profile-compare { margin-top: 20px; }
 .profile-compare h2 { margin-top: 0; }
 .backup-filename { margin-top: 4px; font-size: 11px; }
-.settings-tabs { display: flex; gap: 6px; margin: 20px 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
-.settings-tabs button { border-color: transparent; background: transparent; color: var(--muted); }
-.settings-tabs [aria-selected=true] { color: var(--accent); background: var(--accent-soft); }
-.path-summary { padding-bottom: 18px; }
-.path-panel { max-width: 1100px; }
-.path-overview { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 14px; margin: 0 0 20px; font-size: 13px; }
+.settings-shell { max-width: 1180px; margin: 0 auto; }
+.settings-tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 18px 0; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.settings-tabs button { border-color: transparent; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 6px; font-size: 13px; }
+.settings-tabs button:hover { background: var(--bg); color: var(--text); }
+.settings-tabs [aria-selected=true] { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
+.path-panel { max-width: none; }
+.panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.panel-heading h2 { margin: 0 0 4px; font-size: 16px; }
+.panel-heading .note { margin: 0; max-width: 760px; }
+.path-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.path-overview { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px 14px; margin: 0; padding: 14px 0 4px; font-size: 13px; border-top: 1px solid var(--border); }
 .path-overview dt { color: var(--muted); }
-.path-overview dd { margin: 0; overflow-wrap: anywhere; }
-#manualPaths { border-color: #e6eaf1; background: #fbfcfe; }
-#manualPaths > summary { font-weight: 500; font-size: 13px; }
-#manualPaths .kv { margin-top: 20px; }
+.path-overview dd { margin: 0; min-width: 0; }
+.path-overview dd > div + div { margin-top: 4px; }
+.path-text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; word-break: break-word; }
+#manualPaths { border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; padding: 14px 0 0; margin-top: 14px; }
+#manualPaths > summary { font-weight: 500; font-size: 13px; color: var(--text); }
+.path-fields { display: grid; gap: 14px; margin-top: 14px; }
+.path-field { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 14px; align-items: start; }
+.path-label { padding-top: 8px; }
+.path-control { display: grid; gap: 6px; min-width: 0; }
+.path-control input, .path-control textarea { width: 100%; }
+.path-control textarea { min-height: 38px; max-height: 160px; resize: vertical; overflow-y: auto; }
+.path-candidates { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.candidate-chip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: #f7f9fc; color: var(--text); text-decoration: none; font-size: 12px; line-height: 1.4; }
+.candidate-chip:hover { border-color: #b6c3d7; background: var(--accent-soft); }
+.candidate-path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.candidate-detail { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.path-meta { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.probe-notes { margin-top: 12px; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; padding: 10px 0 0; }
 /* 分栏与密度只保留在本次页面会话。 */
 .list-divider { cursor: col-resize; position: relative; touch-action: none; border-radius: 4px; }
 .list-divider::after { content: ''; position: absolute; top: 42%; bottom: 42%; width: 3px; left: 4px; border-radius: 3px; background: #c8d2e2; }
@@ -246,8 +263,6 @@ summary { cursor: pointer; font-weight: 600; }
   #draftSummary { margin-left: 0; flex: 1; }
   .global-actions { gap: 8px; }
   .draft-status { max-width: 110px; white-space: normal; }
-  .kv { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .kv > :nth-child(even) { margin-bottom: 12px; }
   .row { flex-wrap: wrap; }
   .modal { padding: 18px; }
   .app-header .draft-status { display: none; }
@@ -284,11 +299,19 @@ summary { cursor: pointer; font-weight: 600; }
   .profiles-layout { grid-template-columns: minmax(0, 1fr); }
   .profile-list { max-height: 220px; overflow: auto; }
   .profile-detail { padding: 16px; }
-  .settings-tabs { flex-wrap: wrap; }
+  .settings-tabs { display: flex; width: 100%; }
+  .settings-tabs button { flex: 1; padding: 6px 8px; font-size: 12px; }
   .list-divider { display: none; }
   .density-control { gap: 3px; }
-  .path-overview { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-  .path-overview dd { margin-bottom: 10px; }
+  .panel-heading { gap: 10px; }
+  .path-actions { margin-left: 0; width: 100%; }
+  .path-actions button { flex: 1; white-space: normal; }
+  .path-overview { grid-template-columns: minmax(0, 1fr); gap: 4px; padding-top: 12px; }
+  .path-overview dt { margin-top: 8px; font-size: 12px; }
+  .path-overview dd { margin-bottom: 4px; }
+  .path-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .path-label { padding-top: 0; }
+  .path-meta { flex-direction: column; gap: 4px; }
   .workspace-heading { min-width: 0; }
   .workspace-heading button, .density-control { flex: none; }
   .pane-header { padding: 10px; }

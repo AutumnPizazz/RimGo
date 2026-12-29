@@ -78,8 +78,8 @@ try {
   assert.equal(await page.locator('#path_workshopDirs').inputValue(), ` ${fixture.customWorkshop} \n\n`);
   const candidate = page.locator('[data-fill="path_workshopDirs"]').first();
   await candidate.click();
-  await candidate.click();
   assert.equal(await page.locator('#path_workshopDirs').inputValue(), `${fixture.customWorkshop}\n${fixture.workshopDir}`);
+  assert.equal(await candidate.isVisible(), false, '已加入的候选应隐藏，避免重复追加');
   await clickAndWait('#savePathsBtn', '/api/config/update');
   await page.waitForFunction(() => document.querySelector('#toast').textContent === '路径已保存并重新扫描');
   assert.deepEqual((await config()).workshopDirs, [fixture.customWorkshop, fixture.workshopDir]);

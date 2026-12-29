@@ -491,54 +491,72 @@ function renderSettingsPage() {
   const src = p.sources || {};
   const manual = p.manual || {};
   const probe = st.probe || {};
-  const candidatesFor = (list, inputId, append = false) => {
+  const candidatesFor = (list, inputId, append, currentValues) => {
     if (!list || !list.length) return '';
-    return `<div class="note">候选：${list.map(c =>
-      `<a href="#" data-fill="${esc(inputId)}" data-val="${esc(c.path)}"${append ? ' data-append="true"' : ''}>${esc(c.path)}</a> <span class="note">（${esc(c.detail)}）</span>`
-    ).join('；')}</div>`;
+    const used = new Set((Array.isArray(currentValues) ? currentValues : [currentValues]).map(v => String(v || '').trim()).filter(Boolean));
+    const anyVisible = list.some(c => !used.has(String(c.path || '').trim()));
+    const items = list.map(c => {
+      const hidden = used.has(String(c.path || '').trim());
+      return `<a href="#" class="candidate-chip" data-fill="${esc(inputId)}" data-val="${esc(c.path)}"${append ? ' data-append="true"' : ''}${hidden ? ' hidden' : ''}><span class="candidate-path">${esc(c.path)}</span>${c.detail ? `<span class="candidate-detail">${esc(c.detail)}</span>` : ''}</a>`;
+    }).join('');
+    return `<div class="path-candidates" aria-label="探测候选"${anyVisible ? '' : ' hidden'}>${items}</div>`;
   };
   const fld = (key, label, candidates) => `
-    <label class="label" for="path_${key}">${label}</label>
-    <div>
-      <input type="text" id="path_${key}" value="${esc(p[key] || '')}">
-      <div class="note">来源：${esc(src[key] || '未探测')}${manual[key] ? '（手动填写，优先于探测）' : ''}</div>
-      ${candidatesFor(candidates, 'path_' + key)}
+    <div class="path-field">
+      <label class="label path-label" for="path_${key}">${label}</label>
+      <div class="path-control">
+        <input type="text" id="path_${key}" spellcheck="false" autocomplete="off" value="${esc(p[key] || '')}">
+        <div class="path-source note">来源：${esc(src[key] || '未探测')}${manual[key] ? '（手动填写，优先于探测）' : ''}</div>
+        ${candidatesFor(candidates, 'path_' + key, false, p[key] || '')}
+      </div>
     </div>`;
   const c = state.community || {};
   const priority = (st.ruleSourcePriority || ['user','native','community']).join(' > ');
   const firstRun = !st.firstRunDone;
+  const workshopPaths = st.paths.workshopDirs || [];
+  const overview = [['gameDir','游戏目录'],['localModsDir','本地模组'],['userDataDir','用户数据']].map(([key, label]) =>
+    `<dt>${label}</dt><dd><span class="tag ${st.paths[key] ? '' : 'warn'}">${st.paths[key] ? manual[key] ? '手动设置' : '已探测' : '未找到'}</span> <code class="path-text">${esc(st.paths[key] || '请展开下方手动修正')}</code></dd>`
+  ).join('');
   return `
+    <div class="settings-shell">
     <div class="page-heading"><span class="eyebrow">${firstRun ? 'WELCOME TO RIMGO' : 'SETTINGS'}</span><h1>${firstRun ? '确认游戏路径' : '设置'}</h1><p class="muted">${firstRun ? '已自动寻找游戏和模组目录。确认后开始管理，不会在此步骤写入游戏配置。' : '路径以自动探测为主，只有结果不正确时才需要手动修正。'}</p></div>
     <div id="pathDraftNotice" class="unsaved ${state.pathFormDirty ? '' : 'hidden'}">路径输入尚未保存，切换页面会保留输入；刷新或关闭页面前请保存。保存到游戏不会保存路径。</div>
     ${!firstRun ? `<div class="settings-tabs" role="tablist" aria-label="设置分类">${[['paths','游戏与路径'],['rules','排序与规则'],['appearance','界面']].map(([key,label]) => `<button id="settingsTab-${key}" role="tab" data-settings-tab="${key}" aria-selected="${state.settingsTab === key}">${label}</button>`).join('')}</div>` : ''}
     <section ${!firstRun && state.settingsTab !== 'paths' ? 'hidden' : ''}>
-    <h2>路径探测结果</h2>
     <div class="panel path-panel">
-      <div class="note path-summary">自动探测不会在此处改写 ModsConfig.xml；工坊目录可配置多个。</div>
-      <dl class="path-overview">${[['gameDir','游戏目录'],['localModsDir','本地模组'],['userDataDir','用户数据']].map(([key,label]) => `<dt>${label}</dt><dd><span class="tag ${st.paths[key] ? '' : 'warn'}">${st.paths[key] ? manual[key] ? '手动设置' : '已探测' : '未找到'}</span> <span>${esc(st.paths[key] || '请展开手动修正')}</span></dd>`).join('')}<dt>工坊目录</dt><dd>${(st.paths.workshopDirs || []).length ? st.paths.workshopDirs.map(path => `<div>${esc(path)}</div>`).join('') : '未配置工坊目录（可选）'}</dd></dl>
+      <div class="panel-heading">
+        <div>
+          <h2>路径探测结果</h2>
+          <p class="note">自动探测为主，手动设置优先于探测并在重新探测后保留；这里不会改写 ModsConfig.xml。</p>
+        </div>
+        <div class="path-actions">
+          ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
+          ${!firstRun ? '<button id="savePathsBtn" class="primary">保存路径</button>' : ''}
+          <button id="reprobeBtn">重新探测</button>
+        </div>
+      </div>
+      <dl class="path-overview">${overview}<dt>工坊目录</dt><dd>${workshopPaths.length ? workshopPaths.map(path => `<div><code class="path-text">${esc(path)}</code></div>`).join('') : '<span class="note">未配置工坊目录（可选）</span>'}</dd></dl>
       <details id="manualPaths" ${state.pathEditing || !p.gameDir || !p.userDataDir ? 'open' : ''}><summary>手动修正路径与探测候选</summary>
-      <div class="kv">
+      <div class="path-fields">
         ${fld('gameDir', '游戏目录', probe.gameDirs)}
         ${fld('localModsDir', '本地模组目录', probe.localModDirs)}
         ${fld('userDataDir', '用户数据目录', probe.userDataDirs)}
-        <label class="label" for="path_workshopDirs">工坊目录</label>
-        <div>
-          <textarea id="path_workshopDirs" rows="3" placeholder="每行一个工坊目录">${esc((p.workshopDirs || []).join('\n'))}</textarea>
-          <div class="note">来源：${esc(src.workshopDirs || '未探测')}${manual.workshopDirs ? '（手动填写，优先于探测）' : ''}</div>
-          <div class="note">每行一个目录；清空后保存可停止扫描工坊目录。点击候选可追加，手动设置在重新探测后仍保留。</div>
-          ${candidatesFor(probe.workshopDirs, 'path_workshopDirs', true)}
+        <div class="path-field">
+          <label class="label path-label" for="path_workshopDirs">工坊目录</label>
+          <div class="path-control">
+            <textarea id="path_workshopDirs" rows="1" spellcheck="false" placeholder="每行一个工坊目录">${esc((p.workshopDirs || []).join('\n'))}</textarea>
+            <div class="path-source note">来源：${esc(src.workshopDirs || '未探测')}${manual.workshopDirs ? '（手动填写，优先于探测）' : ''}</div>
+            <div class="note">每行一个目录；清空后保存可停止扫描工坊目录。点击候选可追加。</div>
+            ${candidatesFor(probe.workshopDirs, 'path_workshopDirs', true, p.workshopDirs || [])}
+          </div>
         </div>
-        <div class="label">应用数据目录</div>
-        <div><span class="note">${esc(st.dataDir || '')}</span></div>
       </div>
       </details>
-      <div class="toolbar">
-        ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
-        ${!firstRun ? '<button id="savePathsBtn" class="primary">保存路径</button>' : ''}
-        <button id="reprobeBtn">重新探测</button>
+      <div class="path-meta note">
+        <span>游戏版本：${esc(p.gameVersion || '未知')}</span>
+        <span>应用数据目录：<code class="path-text">${esc(st.dataDir || '')}</code></span>
       </div>
-      <div class="note">游戏版本：${esc(p.gameVersion || '未知')}；探测失败或路径不对时可手动填写。探测依据显示在每个路径下方。</div>
-      ${state.state && state.state.notes && state.state.notes.length ? `<details style="margin-top:8px"><summary>探测提示（${state.state.notes.length}）</summary><div class="detail-body">${state.state.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</div></details>` : ''}
+      ${state.state && state.state.notes && state.state.notes.length ? `<details class="probe-notes"><summary>探测提示（${state.state.notes.length}）</summary><div class="detail-body">${state.state.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</div></details>` : ''}
     </div>
     </section>
     <section ${firstRun || state.settingsTab !== 'rules' ? 'hidden' : ''}>
@@ -580,11 +598,39 @@ function renderSettingsPage() {
       <div class="note">界面文案先提供简体中文，后续再补英文。</div>
     </div>
     </section>
+    </div>
   `;
 }
 
 function bindSettingsPage() {
-  $('#manualPaths').ontoggle = event => { state.pathEditing = event.target.open; };
+  const syncCandidates = () => {
+    $$('.candidate-chip').forEach(chip => {
+      const input = document.getElementById(chip.dataset.fill);
+      if (!input) return;
+      const val = String(chip.dataset.val || '').trim();
+      let used;
+      if (chip.dataset.append) {
+        used = input.value.split(/\r?\n/).map(item => item.trim()).filter(Boolean).includes(val);
+      } else {
+        used = input.value.trim() === val;
+      }
+      chip.hidden = used;
+    });
+    $$('.path-candidates').forEach(box => {
+      box.hidden = !box.querySelector('.candidate-chip:not([hidden])');
+    });
+  };
+  const autosizeWorkshop = () => {
+    const el = $('#path_workshopDirs');
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(Math.max(el.scrollHeight, 38), 160) + 'px';
+  };
+  const manualPaths = $('#manualPaths');
+  if (manualPaths) manualPaths.ontoggle = event => {
+    state.pathEditing = event.target.open;
+    if (event.target.open) autosizeWorkshop();
+  };
   const capturePaths = () => {
     state.pathDraft = {
       gameDir: $('#path_gameDir').value,
@@ -594,12 +640,14 @@ function bindSettingsPage() {
     };
     state.pathFormDirty = true;
     $('#pathDraftNotice').classList.remove('hidden');
+    syncCandidates();
+    autosizeWorkshop();
   };
   $$('[data-settings-tab]').forEach(btn => { btn.onclick = () => {
     state.settingsTab = btn.dataset.settingsTab;
     render();
   }; });
-  $$('[id^="path_"]').forEach(input => { input.oninput = capturePaths; });
+  $$('input[id^="path_"], textarea[id^="path_"]').forEach(input => { input.oninput = capturePaths; });
   $$('[data-fill]').forEach(a => {
     a.onclick = (e) => {
       e.preventDefault();
@@ -613,6 +661,8 @@ function bindSettingsPage() {
       }
     };
   });
+  syncCandidates();
+  autosizeWorkshop();
   const pathSettings = () => {
     const req = {
       paths: {
