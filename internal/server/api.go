@@ -294,7 +294,16 @@ func (s *Server) handleMods(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	mods := s.scanResultModsLocked()
-	resolved, missing := rimworld.ResolveActive(mods, s.activeMods)
+	_, missing := rimworld.ResolveActive(mods, s.activeMods)
+	// 展示副本也复用领域层选择规则；前端根据草稿 ID 是否带 _steam 选路径，
+	// 不自行实现另一套来源优先级，也不允许通过查看详情切换实际副本。
+	preferredCopies := map[string]map[string]string{}
+	for key, copies := range rimworld.IndexMods(mods) {
+		preferredCopies[key] = map[string]string{
+			"bare":  rimworld.SelectModCopy(copies, false).Path,
+			"steam": rimworld.SelectModCopy(copies, true).Path,
+		}
+	}
 	activeSet := map[string]bool{}
 	for _, id := range s.activeMods {
 		activeSet[rimworld.NormalizeID(id)] = true
@@ -353,7 +362,6 @@ func (s *Server) handleMods(w http.ResponseWriter, r *http.Request) {
 		}
 		views = append(views, v)
 	}
-	_ = resolved
 	if missing == nil {
 		missing = []string{}
 	}
@@ -362,9 +370,10 @@ func (s *Server) handleMods(w http.ResponseWriter, r *http.Request) {
 		notes = []string{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"mods":    views,
-		"missing": missing,
-		"notes":   notes,
+		"mods":            views,
+		"missing":         missing,
+		"notes":           notes,
+		"preferredCopies": preferredCopies,
 	})
 }
 

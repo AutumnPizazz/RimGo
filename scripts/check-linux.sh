@@ -13,7 +13,9 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 if command -v node >/dev/null 2>&1; then
   echo "== JavaScript 语法 =="
-  node --check internal/server/web/app.js
+  for script in internal/server/web/*.js; do
+    node --check "$script"
+  done
   node --check scripts/check-browser.mjs
 fi
 echo "== gofmt =="

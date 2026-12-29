@@ -15,7 +15,15 @@ const state = {
   filter: '',
   sourceFilter: 'ALL',
   dirty: false,
-  pendingSort: null,
+  preferredCopies: {},
+  selected: null,
+  detailTab: 'overview',
+  detailOpen: false,
+  libraryFilter: '',
+  librarySource: 'ALL',
+  libraryMode: 'inactive',
+  workspaceTab: 'active',
+  scroll: {},
   profiles: [],
   backups: [],
   userRules: {},
@@ -111,20 +119,11 @@ async function confirmOrCancel(message, opts = {}) {
 function modId(m) { return (m.packageId || '').toLowerCase(); }
 function normId(s) { return String(s || '').trim().toLowerCase().replace(/_steam$/, ''); }
 
-function modByKey() {
-  const map = {};
-  for (const m of state.mods) {
-    const k = modId(m);
-    if (!k) continue;
-    if (!map[k]) map[k] = m;
-  }
-  return map;
-}
-
 function activeEntry(id) {
-  const n = normId(id);
-  const map = modByKey();
-  return map[n] || null;
+  const key = normId(id);
+  const paths = state.preferredCopies[key];
+  const path = paths && paths[(/_steam$/i.test(id) ? 'steam' : 'bare')];
+  return state.mods.find(m => m.path === path) || null;
 }
 
 function activeDisplayName(id) {
@@ -176,13 +175,14 @@ async function loadAll() {
   await refreshState();
   const [modsResp, diagResp, profResp, backupResp, rulesResp, communityResp] = await Promise.all([
     api('/api/mods'),
-    api('/api/diagnostics'),
+    state.dirty ? api('/api/diagnostics', { method: 'POST', body: { activeMods: state.active } }) : api('/api/diagnostics'),
     api('/api/profiles'),
     api('/api/backups'),
     api('/api/rules/user'),
     api('/api/community-rules'),
   ]);
   state.mods = modsResp.mods || [];
+  state.preferredCopies = modsResp.preferredCopies || {};
   state.missing = modsResp.missing || [];
   state.notes = modsResp.notes || [];
   state.diagnostics = diagResp.diagnostics || [];
@@ -234,7 +234,13 @@ async function refreshDiagnostics() {
     if (seq !== diagSeq) return;
     state.diagnostics = resp.diagnostics || [];
     updateBadge();
-    if (state.page === 'mods' || state.page === 'diagnostics') render();
+    if (state.page === 'mods') {
+      renderWorkspaceLists();
+      if (state.detailTab === 'issues' && state.selected) {
+        $('#modDetail').innerHTML = renderDetailContent();
+        bindDetail();
+      }
+    } else if (state.page === 'diagnostics') render();
   } catch (e) { /* 草稿诊断失败不打断交互 */ }
 }
 
@@ -258,266 +264,27 @@ function ruleIsEmpty(obj) {
 function render() {
   updateShell();
   const view = $('#view');
-  const search = $('#modsSearch');
-  const searchSelection = search && document.activeElement === search
-    ? [search.selectionStart, search.selectionEnd] : null;
+  const focused = document.activeElement;
+  const focusID = focused && focused.id;
+  const selection = focused && focused.matches('input[type=search], input[type=text], textarea')
+    ? [focused.selectionStart, focused.selectionEnd] : null;
+  $$('[data-scroll]', view).forEach(el => { state.scroll[el.dataset.scroll] = el.scrollTop; });
+  const mainScroll = $('#main').scrollTop;
+  $('#main').classList.toggle('workspace-page', state.page === 'mods');
   switch (state.page) {
-    case 'mods': view.innerHTML = renderModsPage(); bindModsPage(); break;
-    case 'all': view.innerHTML = renderAllPage(); bindAllPage(); break;
+    case 'mods': view.innerHTML = renderWorkspace(); bindWorkspace(); break;
     case 'diagnostics': view.innerHTML = renderDiagnosticsPage(); bindDiagnosticsPage(); break;
     case 'profiles': view.innerHTML = renderProfilesPage(); bindProfilesPage(); break;
     case 'backups': view.innerHTML = renderBackupsPage(); bindBackupsPage(); break;
     case 'settings': view.innerHTML = renderSettingsPage(); bindSettingsPage(); break;
   }
-  if (searchSelection) {
-    const nextSearch = $('#modsSearch');
-    if (nextSearch) {
-      nextSearch.focus({ preventScroll: true });
-      nextSearch.setSelectionRange(...searchSelection);
-    }
+  $$('[data-scroll]', view).forEach(el => { el.scrollTop = state.scroll[el.dataset.scroll] || 0; });
+  $('#main').scrollTop = mainScroll;
+  const next = focusID && document.getElementById(focusID);
+  if (next) {
+    next.focus({ preventScroll: true });
+    if (selection) next.setSelectionRange(...selection);
   }
-}
-
-function renderModsPage() {
-  const dirtyBanner = state.dirty ? `<div class="unsaved">当前有未保存的启用列表改动。</div>` : '';
-  const q = state.filter.trim().toLowerCase();
-  const visible = state.active.map((id, idx) => ({ id, idx })).filter(({ id }) => {
-    const m = activeEntry(id);
-    if (state.sourceFilter !== 'ALL' && (!m || m.source !== state.sourceFilter)) return false;
-    if (!q) return true;
-    return (m && (m.name || '').toLowerCase().includes(q)) || id.toLowerCase().includes(q);
-  });
-  const rows = visible.map(({ id, idx }) => renderActiveRow(id, idx)).join('') || `<div class="muted">${state.active.length ? '没有匹配的模组。' : '启用列表为空。'}</div>`;
-  return `
-    <h1>模组工作台</h1>
-    <div class="muted">按加载顺序排列，拖拽排序；改动先作为草稿，点“保存”才写入 ModsConfig.xml。</div>
-    <div class="toolbar">
-      <button id="applySortBtn">预览推荐顺序</button>
-      <button id="revertBtn">撤销到上次保存</button>
-      ${state.state && state.state.configMissing ? '<span class="tag warn">ModsConfig.xml 不存在</span>' : ''}
-    </div>
-    ${dirtyBanner}
-    <div class="toolbar">
-      <input type="search" id="modsSearch" placeholder="搜索名称或 packageId" value="${esc(state.filter)}">
-      <select id="sourceFilter">
-        <option value="ALL">全部来源</option>
-        <option value="LUDEON" ${state.sourceFilter === 'LUDEON' ? 'selected' : ''}>本体</option>
-        <option value="LOCAL" ${state.sourceFilter === 'LOCAL' ? 'selected' : ''}>本地</option>
-        <option value="STEAM_WORKSHOP" ${state.sourceFilter === 'STEAM_WORKSHOP' ? 'selected' : ''}>工坊</option>
-      </select>
-      <span class="muted">共 ${state.active.length} 个启用</span>
-      <button id="rescanModsBtn">重新扫描</button>
-    </div>
-    ${state.notes && state.notes.length ? `<details style="margin:8px 0"><summary>扫描提示（${state.notes.length}）</summary><div class="detail-body">${state.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</div></details>` : ''}
-    <div class="list" id="activeList">${rows}</div>
-    <div id="modDetail" class="panel hidden" style="margin-top:12px"></div>
-  `;
-}
-
-function renderActiveRow(id, idx) {
-  const m = activeEntry(id);
-  const key = normId(id);
-  const diags = state.diagnostics.filter(d => (d.mods || []).some(x => normId(x) === key));
-  const errCount = diags.filter(d => d.severity === 'error').length;
-  const warnCount = diags.filter(d => d.severity === 'warning').length;
-  const diagTips = diags.map(d => d.message + (d.detail ? '：' + d.detail : '')).join('\n');
-  const name = m ? (m.name || m.packageId) : id;
-  const meta = m ? `${esc(m.author || '未知作者')} · ${esc(m.packageId)} · 依赖 ${(m.dependencies || []).length}` : '未找到对应模组目录';
-  const tags = [];
-  if (m) {
-    tags.push(`<span class="tag ${sourceClass(m)}">${esc(sourceLabel(m))}</span>`);
-    if (m.hasSupportedVersions) {
-      const supports17 = (m.supportedVersions || []).some(v => String(v).startsWith('1.7'));
-      tags.push(supports17 ? '<span class="tag ok">支持 1.7</span>' : '<span class="tag err">不支持 1.7</span>');
-    } else if (!m.unparseable) {
-      tags.push('<span class="tag warn">版本未知</span>');
-    }
-    if (m.disabled) tags.push('<span class="tag warn">物理禁用</span>');
-    if (m.legacyId) tags.push('<span class="tag">旧式 ID</span>');
-    if (m.unparseable) tags.push('<span class="tag err">无法解析</span>');
-  } else {
-    tags.push('<span class="tag err">缺失</span>');
-  }
-  if (errCount) tags.push(`<span class="tag err" title="${esc(diagTips)}">错误 ${errCount}</span>`);
-  if (warnCount) tags.push(`<span class="tag warn" title="${esc(diagTips)}">警告 ${warnCount}</span>`);
-  return `
-    <div class="row" draggable="true" data-index="${idx}" data-id="${esc(id)}">
-      <span class="grab" title="拖拽排序">⋮⋮</span>
-      <span class="muted" style="width:26px;text-align:right">${idx + 1}</span>
-      <div class="grow">
-        <div class="name">${esc(name)}</div>
-        <div class="meta">${meta}</div>
-      </div>
-      <div>${tags.join(' ')}</div>
-      <button class="small" data-action="up" data-id="${esc(id)}" title="上移">↑</button>
-      <button class="small" data-action="down" data-id="${esc(id)}" title="下移">↓</button>
-      <button class="small" data-action="detail" data-id="${esc(id)}">详情</button>
-      <button class="small danger" data-action="disable" data-id="${esc(id)}">停用</button>
-    </div>
-  `;
-}
-
-function bindModsPage() {
-  $('#applySortBtn').onclick = async () => {
-    try {
-      const res = await api('/api/sort', { method: 'POST', body: { activeMods: state.active } });
-      openSortPreview(res);
-    } catch (e) { showError(e); }
-  };
-  $('#revertBtn').onclick = () => {
-    state.active = state.savedActive.slice();
-    setDirty(false);
-    render();
-    refreshDiagnostics();
-  };
-  const rescanBtn = $('#rescanModsBtn');
-  if (rescanBtn) rescanBtn.onclick = async () => {
-    try {
-      await api('/api/scan', { method: 'POST', body: {} });
-      await loadAll();
-      render();
-      toast('扫描完成', 'ok');
-    } catch (e) { showError(e); }
-  };
-  $('#modsSearch').oninput = (e) => { state.filter = e.target.value; render(); };
-  $('#sourceFilter').onchange = (e) => { state.sourceFilter = e.target.value; render(); };
-
-  // 拖拽排序
-  const list = $('#activeList');
-  let dragIdx = null;
-  list.addEventListener('dragstart', e => {
-    const row = e.target.closest('.row');
-    if (!row) return;
-    dragIdx = Number(row.dataset.index);
-    row.classList.add('dragging');
-    e.dataTransfer.effectAllowed = 'move';
-  });
-  list.addEventListener('dragend', e => {
-    const row = e.target.closest('.row');
-    if (row) row.classList.remove('dragging');
-    $$('.row', list).forEach(r => r.classList.remove('drag-over'));
-  });
-  list.addEventListener('dragover', e => {
-    const row = e.target.closest('.row');
-    if (!row) return;
-    e.preventDefault();
-    $$('.row', list).forEach(r => r.classList.remove('drag-over'));
-    row.classList.add('drag-over');
-  });
-  list.addEventListener('drop', e => {
-    const row = e.target.closest('.row');
-    if (!row || dragIdx === null) return;
-    e.preventDefault();
-    const targetIdx = Number(row.dataset.index);
-    if (targetIdx === dragIdx) return;
-    const moved = state.active.splice(dragIdx, 1)[0];
-    state.active.splice(targetIdx, 0, moved);
-    setDirty(true);
-    render();
-  });
-
-  $$('[data-action]', list).forEach(btn => {
-    btn.onclick = (e) => {
-      e.stopPropagation();
-      const id = btn.dataset.id;
-      const action = btn.dataset.action;
-      if (action === 'disable') {
-        state.active = state.active.filter(x => x !== id);
-        setDirty(true);
-        render();
-      } else if (action === 'detail') {
-        openDetail(id);
-      } else if (action === 'up' || action === 'down') {
-        const cur = state.active.indexOf(id);
-        const next = action === 'up' ? cur - 1 : cur + 1;
-        if (cur < 0 || next < 0 || next >= state.active.length) return;
-        [state.active[cur], state.active[next]] = [state.active[next], state.active[cur]];
-        setDirty(true);
-        render();
-      }
-    };
-  });
-}
-
-function filterMods(list) {
-  const q = state.filter.trim().toLowerCase();
-  return list.filter(m => {
-    if (state.sourceFilter !== 'ALL' && m.source !== state.sourceFilter) return false;
-    if (!q) return true;
-    return (m.name || '').toLowerCase().includes(q) || (m.packageId || '').toLowerCase().includes(q) || (m.author || '').toLowerCase().includes(q);
-  });
-}
-
-function renderAllPage() {
-  const activeSet = new Set(state.active.map(normId));
-  const list = filterMods(state.mods);
-  const rows = list.map(m => {
-    const isActive = activeSet.has(normId(m.packageId));
-    const tags = [
-      `<span class="tag ${sourceClass(m)}">${esc(sourceLabel(m))}</span>`,
-    ];
-    if (m.disabled) tags.push('<span class="tag warn">物理禁用</span>');
-    if (m.hasSupportedVersions && !(m.supportedVersions || []).some(v => String(v).startsWith('1.7'))) tags.push('<span class="tag err">不支持 1.7</span>');
-    else if (!m.hasSupportedVersions) tags.push('<span class="tag warn">版本未知</span>');
-    if (m.unparseable) tags.push('<span class="tag err">无法解析</span>');
-    return `
-      <div class="row">
-        <div class="grow">
-          <div class="name">${esc(m.name || m.packageId || '(无法解析)')}</div>
-          <div class="meta">${esc(m.packageId || '')} ${m.author ? '· ' + esc(m.author) : ''} · 依赖 ${ (m.dependencies || []).length }</div>
-          <div class="meta">${esc(m.path || '')}</div>
-        </div>
-        <div>${tags.join(' ')}</div>
-        ${isActive
-          ? '<span class="tag ok">已启用</span>'
-          : `<button class="small primary" data-enable="${esc(m.packageId)}">启用</button>`}
-        <button class="small" data-detail="${esc(m.packageId)}">详情</button>
-      </div>`;
-  }).join('') || '<div class="muted">没有匹配的模组。</div>';
-  return `
-    <h1>全部模组</h1>
-    <div class="muted">所有扫描到的模组，启用新模组默认追加到启用列表末尾。</div>
-    <div class="toolbar">
-      <input type="search" id="modsSearch" placeholder="搜索名称或 packageId" value="${esc(state.filter)}">
-      <select id="sourceFilter">
-        <option value="ALL">全部来源</option>
-        <option value="LUDEON" ${state.sourceFilter === 'LUDEON' ? 'selected' : ''}>本体</option>
-        <option value="LOCAL" ${state.sourceFilter === 'LOCAL' ? 'selected' : ''}>本地</option>
-        <option value="STEAM_WORKSHOP" ${state.sourceFilter === 'STEAM_WORKSHOP' ? 'selected' : ''}>工坊</option>
-      </select>
-      <button id="rescanBtn">重新扫描</button>
-    </div>
-    <div class="list">${rows}</div>
-    <div id="modDetail" class="panel hidden" style="margin-top:12px"></div>
-  `;
-}
-
-function bindAllPage() {
-  $('#modsSearch').oninput = (e) => { state.filter = e.target.value; render(); };
-  $('#sourceFilter').onchange = (e) => { state.sourceFilter = e.target.value; render(); };
-  $('#rescanBtn').onclick = async () => {
-    try {
-      await api('/api/profiles/dummy', { method: 'GET' }).catch(() => {});
-      await api('/api/scan', { method: 'POST', body: {} });
-      await loadAll();
-      toast('扫描完成', 'ok');
-      render();
-    } catch (e) { showError(e); }
-  };
-  $$('[data-enable]').forEach(btn => {
-    btn.onclick = () => {
-      const id = btn.dataset.enable;
-      if (!id) return;
-      if (!state.active.some(x => normId(x) === normId(id))) {
-        state.active.push(id);
-        setDirty(true);
-      }
-      render();
-    };
-  });
-  $$('[data-detail]').forEach(btn => {
-    btn.onclick = () => openDetail(btn.dataset.detail);
-  });
 }
 
 function diagBackground(d) {
@@ -941,15 +708,21 @@ function bindSettingsPage() {
 
 // ---------- 详情面板 ----------
 
-function openDetail(id) {
+function openDetail(id, path = '') {
+  state.selected = { id, path };
+  state.detailOpen = true;
+  render();
+}
+
+function renderDetailContent() {
+  const selected = state.selected;
+  if (!selected) return '<div class="empty-state"><span class="eyebrow">模组详情</span><h2>选择一个模组</h2><p>查看描述、依赖、规则与相关问题。</p></div>';
+  const { id, path } = selected;
   const n = normId(id);
-  const m = modByKey()[n];
-  const panel = $('#modDetail');
-  if (!panel) return;
+  const m = path ? state.mods.find(item => item.path === path) : activeEntry(id);
   const rules = state.userRules[n] || {};
   const loadAfter = Object.keys(rules.loadAfter || {});
   const loadBefore = Object.keys(rules.loadBefore || {});
-  const active = state.active.some(x => normId(x) === n);
   const allIds = state.active.map(normId).filter(x => x !== n);
   const optionList = allIds.map(x => `<option value="${esc(x)}">${esc(activeDisplayName(x))}</option>`).join('');
   const deps = m ? (m.dependencies || []).map(d => {
@@ -957,17 +730,20 @@ function openDetail(id) {
     return `<div>${esc(d.packageId || d.PackageID || '')}${alts ? '（替代：' + esc(alts) + '）' : ''}</div>`;
   }).join('') || '<span class="muted">无</span>' : '';
   const violations = state.diagnostics.filter(d => (d.mods || []).some(x => normId(x) === n));
-  panel.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <h3>${esc(m ? (m.name || m.packageId) : id)}</h3>
-      <button class="small" id="closeDetail">关闭</button>
+  const activeIndex = state.active.findIndex(item => normId(item) === n);
+  return `
+    <div class="detail-heading"><div><span class="eyebrow">模组详情</span><h2>${esc(m ? (m.name || m.packageId) : id)}</h2></div><button class="small" id="closeDetail">收起</button></div>
+    ${activeIndex >= 0 ? `<div class="actions-row detail-actions"><button id="detailUpBtn" class="small" ${activeIndex === 0 ? 'disabled' : ''}>上移</button><button id="detailDownBtn" class="small" ${activeIndex === state.active.length - 1 ? 'disabled' : ''}>下移</button><span class="note">第 ${activeIndex + 1} 位</span></div>` : ''}
+    <div class="detail-tabs" role="tablist" aria-label="详情分类">
+      ${[['overview','概览'],['rules','依赖与规则'],['issues','相关问题']].map(([key,label]) => `<button id="detailTab-${key}" role="tab" aria-selected="${state.detailTab === key}" data-detail-tab="${key}">${label}</button>`).join('')}
     </div>
+    <section ${state.detailTab !== 'overview' ? 'hidden' : ''}>
     ${m && m.previewPath ? `<div style="margin:8px 0"><img class="preview-thumb" alt="缩略图" src="/api/preview?packageId=${encodeURIComponent(m.packageId)}" onerror="this.closest('div').style.display='none'"></div>` : ''}
     ${m ? `
       <div class="detail-body">
-        <div><span class="label">packageId：</span>${esc(m.packageId)} ${m.legacyId ? '<span class="tag">旧式 ID</span>' : ''} ${m.disabled ? '<span class="tag warn">物理禁用</span>' : ''}</div>
+        <div><span class="label">packageId：</span>${esc(m.packageId)} <button class="small" data-copy="${esc(m.packageId)}">复制</button> ${m.legacyId ? '<span class="tag">旧式 ID</span>' : ''} ${m.disabled ? '<span class="tag warn">物理禁用</span>' : ''}</div>
         <div><span class="label">作者：</span>${esc(m.author || '')}</div>
-        <div><span class="label">来源：</span>${esc(sourceLabel(m))} · ${esc(m.path || '')}</div>
+        <div><span class="label">来源：</span>${esc(sourceLabel(m))} · ${esc(m.path || '')} <button class="small" data-copy="${esc(m.path || '')}">复制路径</button></div>
         <div><span class="label">支持版本：</span>${m.hasSupportedVersions ? esc((m.supportedVersions || []).join(', ') || '无') : '未声明'}</div>
         <div><span class="label">1.7 内容：</span>${m.hasLoadFolders ? (m.has17Content ? 'LoadFolders.xml 含 1.7 条目' : 'LoadFolders.xml 不含 1.7 条目') : '无 LoadFolders.xml（视为通用）'}</div>
         <div><span class="label">依赖：</span>${deps}</div>
@@ -977,6 +753,10 @@ function openDetail(id) {
         <div><span class="label">描述：</span><pre>${esc((m.description || '').slice(0, 1500))}</pre></div>
       </div>
     ` : `<div class="muted">启用列表里的这个 ID 找不到对应模组目录，会原样保留。</div>`}
+    ${m && state.mods.filter(item => normId(item.packageId) === n).length > 1 ? '<p class="note">存在多个副本；当前查看来源不会改变加载副本，启用列表按既定来源优先级解析。</p>' : ''}
+    </section>
+    <section ${state.detailTab !== 'rules' ? 'hidden' : ''}>
+    <h3>依赖</h3>${deps || '<span class="muted">无</span>'}
     <h3>生效规则与来源</h3>
     ${m && m.rules && (m.rules.order || []).length ? (m.rules.order || []).map(r => `<div class="note">
       ${esc(r.from)} 必须在 ${esc(r.to)} 之前 <span class="tag">${esc(r.source)}:${esc(r.kind)}</span>${r.force ? ' <span class="tag err">强制</span>' : ''}
@@ -1004,18 +784,43 @@ function openDetail(id) {
       <button id="topRuleBtn">置顶</button>
       <button id="bottomRuleBtn">置底</button>
     </div>
+    <p class="note">规则修改立即保存到 RimGo；启用列表仍需“保存到游戏”。</p>
+    </section>
+    <section ${state.detailTab !== 'issues' ? 'hidden' : ''}>
     <h3>相关诊断</h3>
     ${violations.length ? violations.map(d => `<div class="card ${diagBackground(d)}" style="margin-bottom:6px">${esc(d.message)} ${d.detail ? '<div class="note">' + esc(d.detail) + '</div>' : ''}</div>`).join('') : '<div class="muted">无</div>'}
+    </section>
   `;
-  panel.classList.remove('hidden');
-  $('#closeDetail').onclick = () => panel.classList.add('hidden');
+}
+
+function bindDetail() {
+  if (!state.selected) return;
+  const { id } = state.selected;
+  const n = normId(id);
+  const panel = $('#modDetail');
+  for (const [selector, offset] of [['#detailUpBtn', -1], ['#detailDownBtn', 1]]) {
+    const btn = $(selector, panel);
+    if (btn) btn.onclick = () => {
+      const index = state.active.findIndex(item => normId(item) === n);
+      const next = index + offset;
+      if (index < 0 || next < 0 || next >= state.active.length) return;
+      [state.active[index], state.active[next]] = [state.active[next], state.active[index]];
+      setDirty(true); render();
+    };
+  }
+  $('#closeDetail').onclick = () => { state.detailOpen = false; render(); $('#showDetailBtn').focus(); };
+  $$('[data-detail-tab]', panel).forEach(btn => { btn.onclick = () => { state.detailTab = btn.dataset.detailTab; render(); }; });
+  $$('[data-copy]', panel).forEach(btn => { btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(btn.dataset.copy); toast('已复制', 'ok'); }
+    catch { showError({ message: '无法复制，请手动选择文本复制' }); }
+  }; });
   const saveUserRule = async (obj) => {
     try {
       await api('/api/rules/user', { method: 'PUT', body: { modId: n, fragment: obj } });
       const resp = await api('/api/rules/user');
       state.userRules = resp.rules || {};
+      await loadAll();
       await refreshDiagnostics();
-      openDetail(id);
       render();
       toast('用户规则已保存', 'ok');
     } catch (e) { showError(e); }
@@ -1044,8 +849,8 @@ function openDetail(id) {
         await api('/api/rules/user', { method: 'PUT', body });
         const resp = await api('/api/rules/user');
         state.userRules = resp.rules || {};
+        await loadAll();
         await refreshDiagnostics();
-        openDetail(id);
         render();
       } catch (e) { showError(e); }
     };
@@ -1058,7 +863,6 @@ function openDetail(id) {
       if (idx >= 0) cur.splice(idx, 1); else cur.push(n);
       await api('/api/community-rules', { method: 'PUT', body: { disabledMods: cur } });
       await loadAll();
-      openDetail(id);
       render();
     } catch (e) { showError(e); }
   };

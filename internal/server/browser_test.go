@@ -18,6 +18,7 @@ func TestBrowserSmoke(t *testing.T) {
 		t.Skip("设置 RIMGO_BROWSER_TEST=1 运行浏览器验收")
 	}
 	f := newFixture(t)
+	writeFile(t, filepath.Join(f.modsDir, "Catalog", "About", "About.xml"), `<ModMetaData><packageId>ui.catalog</packageId><name>Catalog Mod</name><author>Catalog Author</author><description>离线详情与草稿操作夹具</description><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>`)
 	processState := filepath.Join(f.root, "process-state")
 	writeFile(t, processState, "stopped")
 	s := newTestServer(t, f)

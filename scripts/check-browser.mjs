@@ -1,7 +1,7 @@
 // 由 TestBrowserSmoke 启动，仅操作 Go 测试创建的隔离夹具。
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFile, writeFile, rename } from 'node:fs/promises';
+import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const fixture = JSON.parse(process.env.RIMGO_BROWSER_FIXTURE || 'null');
@@ -22,9 +22,9 @@ try {
   const navigate = async name => {
     await page.locator(`#nav [data-page="${name}"]`).click();
   };
-  const clickAndWait = async (selector, urlPart) => {
+  const clickAndWait = async (selector, urlPart, method = 'POST') => {
     await page.locator('#toast').evaluate(el => el.classList.add('hidden'));
-    const response = page.waitForResponse(r => r.url().endsWith(urlPart) && r.request().method() === 'POST');
+    const response = page.waitForResponse(r => r.url().endsWith(urlPart) && r.request().method() === method);
     await page.locator(selector).click();
     assert.equal((await response).status(), 200);
     await page.waitForFunction(() => !document.querySelector('#toast').classList.contains('hidden'));
@@ -97,11 +97,47 @@ try {
   assert.equal(await page.locator('#nav [aria-current="page"]').getAttribute('data-page'), 'mods');
   assert.equal(await page.locator('#saveBtn').textContent(), '保存到游戏');
   const initialOrder = await activeIDs();
+  // 两栏独立搜索；选中详情、启停和跨页返回不写入游戏。
+  await page.locator('#librarySearch').fill('Catalog Author');
+  assert.equal(await page.locator('#libraryList .row').count(), 1);
+  await page.locator('#libraryList [data-select="ui.catalog"]').click();
+  assert.equal(await page.locator('#modDetail h2').textContent(), 'Catalog Mod');
+  await page.locator('[data-enable="ui.catalog"]').click();
+  assert.deepEqual(await activeIDs(), [...initialOrder, 'ui.catalog']);
+  await page.locator('#detailUpBtn').click();
+  assert.equal((await activeIDs()).at(-2), 'ui.catalog');
+  await page.locator('#detailDownBtn').click();
+  assert.equal((await activeIDs()).at(-1), 'ui.catalog');
+  await page.waitForTimeout(50);
+  assert.equal(await page.locator('#modDetail h2').textContent(), 'Catalog Mod');
+  await page.locator('[data-action="disable"][data-id="ui.catalog"]').click();
+  assert.deepEqual(await activeIDs(), initialOrder);
+  await page.locator('#librarySearch').fill('');
+  await page.locator('#activeList [data-select="test.consumer"]').click();
+  await page.locator('[data-detail-tab="rules"]').click();
+  await page.locator('#ruleTarget').selectOption('test.dep');
+  await clickAndWait('#addRuleBtn', '/api/rules/user', 'PUT');
+  await page.locator('[data-del-rule="loadAfter:test.dep"]').waitFor();
+  assert.equal(await page.locator('#modDetail [aria-selected="true"]').textContent(), '依赖与规则');
+  await page.locator('[data-del-rule="loadAfter:test.dep"]').click();
+  await page.locator('[data-del-rule="loadAfter:test.dep"]').waitFor({state: 'detached'});
+  await navigate('profiles');
+  await navigate('mods');
+  assert.equal(await page.locator('#modDetail h2').textContent(), 'Consumer');
+  await assertUnwritten();
+  if (process.env.RIMGO_BROWSER_ARTIFACT_DIR) {
+    await mkdir(process.env.RIMGO_BROWSER_ARTIFACT_DIR, {recursive: true});
+    await page.setViewportSize({width: 1366, height: 768});
+    await page.locator('[data-detail-tab="overview"]').click();
+    await page.screenshot({path: join(process.env.RIMGO_BROWSER_ARTIFACT_DIR, 'workspace.png')});
+  }
+  console.log('通过：双列表独立搜索、选中详情、追加启用与停用、规则编辑和跨页上下文保留。');
   await page.locator('#modsSearch').fill('test');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'modsSearch', '输入过滤条件后应保留搜索框焦点');
   assert.deepEqual(await activeIDs(), ['test.consumer', 'test.dep']);
   await page.locator('#sourceFilter').selectOption('LOCAL');
-  await page.locator('[data-id="test.consumer"].row').dragTo(page.locator('[data-id="test.dep"].row'));
+  assert.deepEqual(await page.locator('#activeList .load-index').allTextContents(), ['004', '005']);
+  await page.locator('[data-id="test.consumer"].row .grab').dragTo(page.locator('[data-id="test.dep"].row'));
   await page.waitForFunction(() => document.querySelector('#activeList .row').dataset.id === 'test.dep');
   assert.deepEqual(await activeIDs(), ['test.dep', 'test.consumer']);
   assert.match(await page.locator('#draftStatus').textContent(), /草稿未保存/);
