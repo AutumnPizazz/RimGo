@@ -1,0 +1,59 @@
+{
+  // 调试配置的每项需要 name 和 type；使用 winc.go 插件提供的 Delve 调试主程序。
+  "debug": [
+    {
+      "name": "rimgo",
+      "type": "go",
+      "program": "./cmd/rimgo",
+      "args": ["-no-browser"],
+      "cwd": "."
+    }
+  ],
+  // 每项需要 name 和 command（或 dependsOn）；args、cwd、env、dependsOrder 为可选项。
+  "configurations": [
+    {
+      "name": "run rimgo",
+      "command": "go run ./cmd/rimgo",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "build",
+      "command": "go build ./...",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "test",
+      "command": "go test ./...",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "check",
+      "command": "./scripts/check-linux.sh",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "browser test",
+      "command": "go test",
+      "args": ["-count=1", "-timeout=180s", "-run", "TestBrowser(Smoke|Workspace)$", "-v", "./internal/server"],
+      "cwd": ".",
+      "env": {
+        "RIMGO_BROWSER_TEST": "1"
+      }
+    },
+    {
+      "name": "release check",
+      "command": "./scripts/check-release.sh",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    }
+  ]
+}
