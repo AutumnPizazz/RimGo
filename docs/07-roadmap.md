@@ -14,6 +14,8 @@
 **M4：跨平台打磨（进行中）**
 交叉编译 `GOOS=windows` / `darwin` 产物（`scripts/build.sh` 已可产出五份产物与校验和），Windows 路径探测和进程检测按 RimCrow 的做法用平台注入和夹具测试，打包脚本，Windows 下原子写入的边界情况。Windows/macOS 实机验证与发布前人工检查项待跑。
 
+本轮小阶段及验收状态见 [M4 阶段目标与发布验收](08-release-checklist.md)。
+
 ## 当前实现对照
 
 - 领域层：`internal/rimworld`（XML 树、`About.xml`、`ModsConfig.xml`、`LoadFolders.xml`、旧式 packageId、静态诊断、副本选择与 `_steam` 后缀）
