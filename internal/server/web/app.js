@@ -529,10 +529,10 @@ function renderSettingsPage() {
     const isManual = !!manual[key];
     const hasAuto = hasDetected(key);
     const rs = rowState(key);
-    const detail = sourceDetail || (isManual ? '手动填写' : '未探测');
+    const detail = isManual ? '' : (sourceDetail || '');
     return `<div class="path-meta-row">
       <span class="tag ${rs.cls}" data-path-state>${rs.label}</span>
-      <span class="path-source note" data-path-source>来源：${esc(detail)}${isManual ? '（手动填写，优先于探测）' : ''}</span>
+      <span class="path-source note" data-path-source${detail ? '' : ' hidden'}>${esc(detail)}</span>
       <button type="button" class="small path-revert" data-reset-path="${key}" ${isManual ? '' : 'hidden'} ${hasAuto ? '' : 'disabled'} title="${hasAuto ? '恢复为自动探测到的路径' : '当前没有可回退的自动探测路径'}">回退自动探测</button>
     </div>`;
   };
@@ -550,16 +550,13 @@ function renderSettingsPage() {
   const firstRun = !st.firstRunDone;
   return `
     <div class="settings-shell">
-    <div class="page-heading"><span class="eyebrow">${firstRun ? 'WELCOME TO RIMGO' : 'SETTINGS'}</span><h1>${firstRun ? '确认游戏路径' : '设置'}</h1><p class="muted">${firstRun ? '已自动寻找游戏和模组目录。确认后开始管理，不会在此步骤写入游戏配置。' : '路径以自动探测为主，只有结果不正确时才需要手动修正。'}</p></div>
-    <div id="pathDraftNotice" class="unsaved ${state.pathFormDirty ? '' : 'hidden'}">路径输入尚未保存，切换页面会保留输入；刷新或关闭页面前请保存。保存到游戏不会保存路径。</div>
+    <div class="page-heading"><span class="eyebrow">${firstRun ? 'WELCOME TO RIMGO' : 'SETTINGS'}</span><h1>${firstRun ? '确认游戏路径' : '设置'}</h1><p class="muted">${firstRun ? '确认后开始管理，不会写入游戏配置。' : '只有探测不对时才需要手动修改。'}</p></div>
+    <div id="pathDraftNotice" class="unsaved ${state.pathFormDirty ? '' : 'hidden'}">路径修改尚未保存；刷新或关闭页面会丢失。</div>
     ${!firstRun ? `<div class="settings-tabs" role="tablist" aria-label="设置分类">${[['paths','游戏与路径'],['rules','排序与规则'],['appearance','界面']].map(([key,label]) => `<button id="settingsTab-${key}" role="tab" data-settings-tab="${key}" aria-selected="${state.settingsTab === key}">${label}</button>`).join('')}</div>` : ''}
     <section ${!firstRun && state.settingsTab !== 'paths' ? 'hidden' : ''}>
     <div class="panel path-panel">
       <div class="panel-heading">
-        <div>
-          <h2>路径设置</h2>
-          <p class="note">路径以自动探测为准，手动修改只覆盖对应项；这里不会改写 ModsConfig.xml。</p>
-        </div>
+        <div><h2>路径设置</h2></div>
         <div class="path-actions">
           ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
           ${!firstRun ? '<button id="savePathsBtn" class="primary">保存路径</button>' : ''}
@@ -575,13 +572,12 @@ function renderSettingsPage() {
           <div class="path-control">
             <textarea id="path_workshopDirs" rows="1" spellcheck="false" placeholder="每行一个工坊目录">${esc((p.workshopDirs || []).join('\n'))}</textarea>
             ${metaRow('workshopDirs', src.workshopDirs)}
-            <div class="note">每行一个目录；清空后保存可停止扫描工坊目录。点击候选可追加。</div>
+            <div class="note">留空保存会停止扫描工坊目录。</div>
             ${candidatesFor(probe.workshopDirs, 'path_workshopDirs', true, p.workshopDirs || [])}
           </div>
         </div>
       </div>
       <div class="path-meta note">
-        <span>游戏版本：${esc(p.gameVersion || '未知')}</span>
         <span>应用数据目录：<code class="path-text">${esc(st.dataDir || '')}</code></span>
       </div>
       ${state.state && state.state.notes && state.state.notes.length ? `<details class="probe-notes"><summary>探测提示（${state.state.notes.length}）</summary><div class="detail-body">${state.state.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</div></details>` : ''}
@@ -593,15 +589,12 @@ function renderSettingsPage() {
       <div class="form-row">
         <label><input type="checkbox" id="communityEnabled" ${c.enabled ? 'checked' : ''}> 启用社区规则（软约束）</label>
       </div>
-      <div class="note">
-        缓存：${c.cached ? `已缓存 ${c.count || 0} 条，下载时间 ${esc(new Date(c.downloadedAt).toLocaleString())}` : '尚未下载'}
-        · 规则来源优先级：${esc(priority)}
-      </div>
+      <div class="note">缓存：${c.cached ? `${c.count || 0} 条，下载时间 ${esc(new Date(c.downloadedAt).toLocaleString())}` : '尚未下载'}</div>
       <div class="toolbar"><button id="updateCommunityBtn">手动更新社区规则</button></div>
     </div>
     <h2>规则来源优先级</h2>
     <div class="panel">
-      <div class="note">同一对模组的同一类关系由多个来源定义时，强制规则覆盖非强制规则；同为强制或同为非强制时按来源优先级取高者。</div>
+      <div class="note">强制规则优先；同强度时按此优先级覆盖。</div>
       <div class="form-row">
         <label>优先级（高 → 低）</label>
         <select id="prioritySelect">
@@ -611,7 +604,6 @@ function renderSettingsPage() {
           <option value="community,user,native" ${priority === 'community > user > native' ? 'selected' : ''}>社区 > 用户 > 原生</option>
         </select>
       </div>
-      <div class="note">提示：优先级影响破环时放弃哪条边，以及同强度规则的覆盖关系。</div>
     </div>
     </section>
     <section ${firstRun || state.settingsTab !== 'appearance' ? 'hidden' : ''}>
@@ -623,7 +615,7 @@ function renderSettingsPage() {
           <option value="zh-CN" ${st.language === 'zh-CN' ? 'selected' : ''}>简体中文</option>
         </select>
       </div>
-      <div class="note">界面文案先提供简体中文，后续再补英文。</div>
+      <div class="note">当前仅提供简体中文。</div>
     </div>
     </section>
     </div>
@@ -688,9 +680,9 @@ function bindSettingsPage() {
       }
       const source = row.querySelector('[data-path-source]');
       if (source) {
-        const detail = sources[key] || (isManual ? '手动填写' : '未探测');
-        const text = `来源：${detail}${isManual ? '（手动填写，优先于探测）' : ''}`;
-        if (source.textContent !== text) source.textContent = text;
+        const detail = isManual ? '' : (sources[key] || '');
+        if (source.textContent !== detail) source.textContent = detail;
+        source.hidden = !detail;
       }
       const btn = row.querySelector('[data-reset-path]');
       if (btn) {
