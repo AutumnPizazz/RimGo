@@ -230,3 +230,41 @@ summary { cursor: pointer; font-weight: 600; }
 .operation-status { color: var(--accent); font-weight: 600; }
 #nameInput { display: block; width: 100%; margin-top: 8px; }
 .field-error { color: var(--danger); font-size: 12px; }
+
+/* 低频页面沿用同一套层级；危险动作与日常载入分开。 */
+.page-heading { margin-bottom: 18px; }
+.page-heading h1 { margin-top: 4px; }
+.page-heading p { margin: 6px 0; max-width: 850px; font-size: 13px; }
+.profiles-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.profile-list { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+.profile-choice { display: flex; flex-direction: column; text-align: left; gap: 5px; border-color: transparent; padding: 12px; min-width: 0; }
+.profile-choice.selected { background: var(--accent-soft); border-color: #c6d7f8; }
+.profile-detail { padding: 24px; min-width: 0; }
+.profile-detail h2 { margin-top: 5px; font-size: 21px; overflow-wrap: anywhere; }
+.profile-mods { max-height: 35dvh; overflow: auto; padding-left: 32px; font-size: 13px; border-block: 1px solid var(--border); }
+.profile-mods li { padding: 6px 4px; overflow-wrap: anywhere; }
+.profile-mods .note { display: block; }
+.advanced-actions { padding: 12px; margin-top: 20px; background: #fafbfe; }
+.advanced-actions summary { font-size: 12px; font-weight: 500; }
+.button-link { display: inline-flex; align-items: center; padding: 7px 12px; border: 1px solid var(--border); border-radius: 6px; text-decoration: none; color: var(--text); font-weight: 500; background: var(--panel); }
+.button-link:hover { background: var(--bg); }
+.profile-compare { margin-top: 20px; }
+.profile-compare h2 { margin-top: 0; }
+.backup-filename { margin-top: 4px; font-size: 11px; }
+.settings-tabs { display: flex; gap: 6px; margin: 20px 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.settings-tabs button { border-color: transparent; background: transparent; color: var(--muted); }
+.settings-tabs [aria-selected=true] { color: var(--accent); background: var(--accent-soft); }
+.path-summary { padding-bottom: 18px; }
+.path-panel { max-width: 1100px; }
+@media (max-width: 700px) {
+  .profiles-layout { grid-template-columns: minmax(0, 1fr); }
+  .profile-list { max-height: 220px; overflow: auto; }
+  .profile-detail { padding: 16px; }
+  .settings-tabs { flex-wrap: wrap; }
+}
+.path-overview { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 14px; margin: 0 0 20px; font-size: 13px; }
+.path-overview dt { color: var(--muted); }
+.path-overview dd { margin: 0; overflow-wrap: anywhere; }
+#manualPaths { border-color: #e6eaf1; background: #fbfcfe; }
+#manualPaths > summary { font-weight: 500; font-size: 13px; }
+#manualPaths .kv { margin-top: 20px; }

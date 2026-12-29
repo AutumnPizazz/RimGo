@@ -31,6 +31,12 @@ const state = {
   locate: null,
   scroll: {},
   profiles: [],
+  profileID: '',
+  profileDetail: null,
+  settingsTab: 'paths',
+  pathDraft: null,
+  pathFormDirty: false,
+  pathEditing: false,
   backups: [],
   userRules: {},
   community: {},
@@ -163,6 +169,8 @@ async function loadAll() {
   state.notes = modsResp.notes || [];
   state.diagnostics = diagResp.diagnostics || [];
   state.profiles = profResp.profiles || [];
+  if (!state.profiles.some(p => p.id === state.profileID)) state.profileID = state.profiles[0] && state.profiles[0].id || '';
+  state.profileDetail = state.profileID ? await api('/api/profiles/' + encodeURIComponent(state.profileID)) : null;
   state.backups = backupResp.backups || [];
   state.userRules = (rulesResp.rules && toolsParseRules(rulesResp.rules)) || {};
   state.community = communityResp || {};
@@ -267,44 +275,38 @@ function render() {
 }
 
 function renderProfilesPage() {
-  const rows = state.profiles.map(p => `
-    <div class="row">
-      <div class="grow">
-        <div class="name">${esc(p.name)}</div>
-        <div class="meta">${p.count} 个模组 · 更新于 ${esc(new Date(p.updatedAt).toLocaleString())}</div>
-      </div>
-      <button class="small primary" data-profile-write="${esc(p.id)}">写入游戏</button>
-      <button class="small" data-profile-apply="${esc(p.id)}">载入草稿</button>
-      <button class="small" data-profile-dup="${esc(p.id)}">复制</button>
-      <button class="small" data-profile-rename="${esc(p.id)}">重命名</button>
-      <a class="small" href="/api/profiles/${esc(p.id)}/export" download><button class="small">导出</button></a>
-      <button class="small danger" data-profile-del="${esc(p.id)}">删除</button>
-    </div>`).join('') || '<div class="muted">还没有保存的配置方案。</div>';
+  const p = state.profiles.find(item => item.id === state.profileID);
+  const detail = state.profileDetail;
+  const rows = state.profiles.map(item => `<button class="profile-choice ${item.id === state.profileID ? 'selected' : ''}" data-profile-select="${esc(item.id)}" aria-pressed="${item.id === state.profileID}"><span class="name">${esc(item.name)}</span><span class="meta">${item.count} 个模组 · ${esc(new Date(item.updatedAt).toLocaleString())}</span></button>`).join('');
   return `
-    <h1>方案</h1>
-    <div class="muted">保存、切换、复制和对比多套启用列表。方案不等于游戏当前生效的 ModsConfig.xml。</div>
-    ${state.state && !state.state.firstRunDone ? '<div class="unsaved">首次启动的路径设置尚未确认，确认前不能保存方案。</div>' : ''}
-    <div class="toolbar">
-      <button id="newProfileBtn" class="primary">保存当前列表为方案</button>
-      <label class="tag" style="cursor:pointer">导入方案<input type="file" id="importFile" accept=".json,.xml,.rml,.rws" class="hidden"></label>
-      <span class="note">导入支持 RimSort JSON 与 ModsConfig / .rml / .rws XML 列表</span>
-    </div>
-    <div class="toolbar">
-      <select id="cmpA"><option value="">方案 A</option>${state.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
-      <select id="cmpB"><option value="">方案 B</option>${state.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
-      <button id="cmpBtn">对比</button>
-    </div>
-    <div id="cmpResult"></div>
-    <div class="list">${rows}</div>
+    <div class="page-heading"><span class="eyebrow">PROFILES</span><h1>配置方案</h1><p class="muted">保存模组组合的快照。载入草稿不会写入游戏，修改草稿也不会自动更新方案。</p></div>
+    ${state.state && !state.state.firstRunDone ? '<div class="unsaved">请先完成路径确认，再保存配置方案。</div>' : ''}
+    <div class="toolbar"><button id="newProfileBtn">保存当前草稿为方案</button><button id="importProfileBtn">导入方案</button><input type="file" id="importFile" accept=".json,.xml,.rml,.rws" hidden><span class="note">支持 RimSort JSON、ModsConfig / .rml / .rws XML</span></div>
+    ${p ? `<div class="profiles-layout"><section class="panel profile-list" aria-label="已保存方案">${rows}</section>
+    <section class="panel profile-detail" aria-label="选中方案详情"><span class="eyebrow">已保存快照</span><h2>${esc(p.name)}</h2><p class="muted">${p.count} 个模组 · 更新于 ${esc(new Date(p.updatedAt).toLocaleString())}</p>
+      ${state.state.lastProfile === p.id ? '<p class="note">这是最近一次直接写入游戏的方案；之后的草稿或保存可能已经不同。</p>' : ''}
+      <div class="actions-row"><button class="primary" data-profile-apply="${esc(p.id)}">载入草稿</button><button data-profile-dup="${esc(p.id)}">复制</button><button data-profile-rename="${esc(p.id)}">重命名</button><a class="button-link" href="/api/profiles/${esc(p.id)}/export" download>导出</a></div>
+      <h3>快照内容</h3><ol class="profile-mods">${((detail && detail.activeMods) || []).map(id => `<li><span>${esc(activeDisplayName(id))}</span><span class="note">${esc(id)}</span></li>`).join('') || '<li class="note">空启用列表</li>'}</ol>
+      <details class="advanced-actions"><summary>直接写入与管理</summary><p class="note">直接写入会覆盖游戏配置与当前草稿，写入前会备份并逐项检查风险。删除方案不会停用游戏中的模组。</p><div class="actions-row"><button data-profile-write="${esc(p.id)}">直接写入游戏</button><button class="danger" data-profile-del="${esc(p.id)}">删除方案</button></div></details>
+    </section></div>` : '<div class="panel empty-state"><h2>还没有配置方案</h2><p>保存当前草稿，或导入已有列表。方案只记录启用顺序，不包含模组文件。</p></div>'}
+    ${state.profiles.length >= 2 ? `<section class="panel profile-compare"><h2>对比两个方案</h2><div class="toolbar"><label for="cmpA">方案 A</label><select id="cmpA"><option value="">请选择</option>${state.profiles.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('')}</select><label for="cmpB">方案 B</label><select id="cmpB"><option value="">请选择</option>${state.profiles.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('')}</select><button id="cmpBtn">对比</button></div><div id="cmpResult"></div></section>` : ''}
   `;
 }
 
 function bindProfilesPage() {
+  $('#importProfileBtn').onclick = () => $('#importFile').click();
+  $$('[data-profile-select]').forEach(btn => { btn.onclick = async () => {
+    const detail = await api('/api/profiles/' + encodeURIComponent(btn.dataset.profileSelect));
+    state.profileID = btn.dataset.profileSelect;
+    state.profileDetail = detail;
+    render();
+  }; });
   $('#newProfileBtn').onclick = async () => {
     const name = await nameDialog('保存当前草稿为方案', '方案 ' + new Date().toLocaleDateString());
     if (!name) return;
     try {
-      await api('/api/profiles', { method: 'POST', body: { name, activeMods: state.active } });
+      const created = await api('/api/profiles', { method: 'POST', body: { name, activeMods: state.active } });
+      state.profileID = created.id;
       await loadAll();
       render();
       toast('方案已保存', 'ok');
@@ -316,6 +318,7 @@ function bindProfilesPage() {
     const content = await file.text();
     try {
       const resp = await api('/api/profiles/import', { method: 'POST', body: { filename: file.name, content, save: true, name: file.name.replace(/\.[^.]+$/, '') } });
+      if (resp.profile) state.profileID = resp.profile.id;
       await loadAll();
       render();
       toast(`已导入：${resp.result.activeMods.length} 个模组（${resp.result.format}）`, 'ok');
@@ -364,7 +367,8 @@ function bindProfilesPage() {
   $$('[data-profile-dup]').forEach(btn => {
     btn.onclick = async () => {
       try {
-        await api('/api/profiles/' + btn.dataset.profileDup, { method: 'POST', body: { action: 'duplicate' } });
+        const created = await api('/api/profiles/' + btn.dataset.profileDup, { method: 'POST', body: { action: 'duplicate' } });
+        state.profileID = created.id;
         await loadAll(); render(); toast('已复制方案', 'ok');
       } catch (e) { showError(e); }
     };
@@ -377,7 +381,7 @@ function bindProfilesPage() {
       if (!name) return;
       try {
         await api('/api/profiles/' + id, { method: 'PUT', body: { name } });
-        await loadAll(); render();
+        await loadAll(); render(); toast('方案已重命名', 'ok');
       } catch (e) { showError(e); }
     };
   });
@@ -388,8 +392,7 @@ function bindProfilesPage() {
     if (!a || !b) { box.innerHTML = '<div class="unsaved">请选择两个方案。</div>'; return; }
     try {
       const res = await api(`/api/profiles/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
-      const names = {};
-      const renderItems = (items, cls, idxKey) => items.map(it => `<div class="${cls}">${esc(activeDisplayName(it.packageId))} <span class="note">${esc(it.packageId)}</span>${it[idxKey] >= 0 ? ` <span class="note">（A 第 ${it.aIndex + 1} / B 第 ${it.bIndex + 1} 位）</span>` : ''}</div>`).join('');
+      const renderItems = (items, cls) => items.map(it => `<div class="${cls}">${esc(activeDisplayName(it.packageId))} <span class="note">${esc(it.packageId)}</span>${it.aIndex >= 0 && it.bIndex >= 0 ? ` <span class="note">（A 第 ${it.aIndex + 1} / B 第 ${it.bIndex + 1} 位）</span>` : ''}</div>`).join('');
       box.innerHTML = `<div class="panel">
         <div><strong>${esc(res.a.name)}</strong>（${res.a.count}） vs <strong>${esc(res.b.name)}</strong>（${res.b.count}）${res.identical ? ' — 完全相同' : ''}</div>
         ${res.onlyInA.length ? '<h3>只在 A 中</h3>' + renderItems(res.onlyInA, 'diff-del', 'aIndex') : ''}
@@ -404,32 +407,35 @@ function bindProfilesPage() {
       if (!okDel) return;
       try {
         await api('/api/profiles/' + btn.dataset.profileDel, { method: 'DELETE' });
-        await loadAll(); render();
+        await loadAll(); render(); toast('方案已删除', 'ok');
       } catch (e) { showError(e); }
     };
   });
+}
+
+function backupReason(reason) {
+  return ({'before-save': '保存到游戏前的备份', 'before-restore': '方案写入或恢复前的备份'})[reason] || '配置备份';
 }
 
 function renderBackupsPage() {
   const rows = state.backups.map(b => `
     <div class="row">
       <div class="grow">
-        <div class="name">${esc(b.name)}</div>
-        <div class="meta">${esc(b.reason)} · ${esc(new Date(b.time).toLocaleString())} · ${b.size} 字节</div>
+        <div class="name">${esc(backupReason(b.reason))}</div>
+        <div class="meta">${esc(new Date(b.time).toLocaleString())} · ${b.size < 1024 ? b.size + ' 字节' : (b.size / 1024).toFixed(1) + ' KB'}</div><div class="note backup-filename">${esc(b.name)}</div>
       </div>
-      <button class="small primary" data-backup-restore="${esc(b.name)}">恢复</button>
+      <button class="small" data-backup-restore="${esc(b.name)}">恢复</button>
       <button class="small danger" data-backup-del="${esc(b.name)}">删除</button>
-    </div>`).join('') || '<div class="muted">还没有备份。</div>';
+    </div>`).join('') || '<div class="panel empty-state"><h2>还没有备份</h2><p>首次覆盖已有游戏配置前会自动创建备份，无需手动操作。</p></div>';
   return `
-    <h1>备份</h1>
-    <div class="muted">每次写入 ModsConfig.xml 前会自动保存原样副本，保留最近 ${state.state ? state.state.backupsToKeep : 30} 份。</div>
+    <div class="page-heading"><span class="eyebrow">BACKUPS</span><h1>配置备份</h1><p class="muted">每次写入前自动保存 ModsConfig.xml 原样副本，保留最近 ${state.state ? state.state.backupsToKeep : 30} 份。备份不包含模组文件和模组设置。</p></div>
     <div class="toolbar"><button id="refreshBackups">刷新</button></div>
     <div class="list">${rows}</div>
   `;
 }
 
 function bindBackupsPage() {
-  $('#refreshBackups').onclick = async () => { await loadAll(); render(); };
+  $('#refreshBackups').onclick = async () => { await loadAll(); render(); toast('备份列表已刷新', 'ok'); };
   $$('[data-backup-restore]').forEach(btn => {
     btn.onclick = async () => {
       const name = btn.dataset.backupRestore;
@@ -465,7 +471,7 @@ function bindBackupsPage() {
 
 function renderSettingsPage() {
   const st = state.state;
-  const p = st.paths || {};
+  const p = Object.assign({}, st.paths || {}, state.pathDraft || {});
   const src = p.sources || {};
   const manual = p.manual || {};
   const probe = st.probe || {};
@@ -476,7 +482,7 @@ function renderSettingsPage() {
     ).join('；')}</div>`;
   };
   const fld = (key, label, candidates) => `
-    <div class="label">${label}</div>
+    <label class="label" for="path_${key}">${label}</label>
     <div>
       <input type="text" id="path_${key}" value="${esc(p[key] || '')}">
       <div class="note">来源：${esc(src[key] || '未探测')}${manual[key] ? '（手动填写，优先于探测）' : ''}</div>
@@ -486,10 +492,15 @@ function renderSettingsPage() {
   const priority = (st.ruleSourcePriority || ['user','native','community']).join(' > ');
   const firstRun = !st.firstRunDone;
   return `
-    <h1>设置</h1>
-    ${firstRun ? `<div class="unsaved">首次启动：请确认自动探测到的路径设置。确认前不能保存配置方案。</div>` : ''}
-    <h2>路径</h2>
-    <div class="panel">
+    <div class="page-heading"><span class="eyebrow">${firstRun ? 'WELCOME TO RIMGO' : 'SETTINGS'}</span><h1>${firstRun ? '确认游戏路径' : '设置'}</h1><p class="muted">${firstRun ? '已自动寻找游戏和模组目录。确认后开始管理，不会在此步骤写入游戏配置。' : '路径以自动探测为主，只有结果不正确时才需要手动修正。'}</p></div>
+    <div id="pathDraftNotice" class="unsaved ${state.pathFormDirty ? '' : 'hidden'}">路径输入尚未保存，切换页面会保留输入；刷新或关闭页面前请保存。保存到游戏不会保存路径。</div>
+    ${!firstRun ? `<div class="settings-tabs" role="tablist" aria-label="设置分类">${[['paths','游戏与路径'],['rules','排序与规则'],['appearance','界面']].map(([key,label]) => `<button id="settingsTab-${key}" role="tab" data-settings-tab="${key}" aria-selected="${state.settingsTab === key}">${label}</button>`).join('')}</div>` : ''}
+    <section ${!firstRun && state.settingsTab !== 'paths' ? 'hidden' : ''}>
+    <h2>路径探测结果</h2>
+    <div class="panel path-panel">
+      <div class="note path-summary">自动探测不会在此处改写 ModsConfig.xml；工坊目录可配置多个。</div>
+      <dl class="path-overview">${[['gameDir','游戏目录'],['localModsDir','本地模组'],['userDataDir','用户数据']].map(([key,label]) => `<dt>${label}</dt><dd><span class="tag ${st.paths[key] ? '' : 'warn'}">${st.paths[key] ? manual[key] ? '手动设置' : '已探测' : '未找到'}</span> <span>${esc(st.paths[key] || '请展开手动修正')}</span></dd>`).join('')}<dt>工坊目录</dt><dd>${(st.paths.workshopDirs || []).length ? st.paths.workshopDirs.map(path => `<div>${esc(path)}</div>`).join('') : '未配置工坊目录（可选）'}</dd></dl>
+      <details id="manualPaths" ${state.pathEditing || !p.gameDir || !p.userDataDir ? 'open' : ''}><summary>手动修正路径与探测候选</summary>
       <div class="kv">
         ${fld('gameDir', '游戏目录', probe.gameDirs)}
         ${fld('localModsDir', '本地模组目录', probe.localModDirs)}
@@ -504,14 +515,17 @@ function renderSettingsPage() {
         <div class="label">应用数据目录</div>
         <div><span class="note">${esc(st.dataDir || '')}</span></div>
       </div>
+      </details>
       <div class="toolbar">
         ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
-        <button id="savePathsBtn" class="primary">保存路径</button>
+        ${!firstRun ? '<button id="savePathsBtn" class="primary">保存路径</button>' : ''}
         <button id="reprobeBtn">重新探测</button>
       </div>
       <div class="note">游戏版本：${esc(p.gameVersion || '未知')}；探测失败或路径不对时可手动填写。探测依据显示在每个路径下方。</div>
       ${state.state && state.state.notes && state.state.notes.length ? `<details style="margin-top:8px"><summary>探测提示（${state.state.notes.length}）</summary><div class="detail-body">${state.state.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</div></details>` : ''}
     </div>
+    </section>
+    <section ${firstRun || state.settingsTab !== 'rules' ? 'hidden' : ''}>
     <h2>社区规则</h2>
     <div class="panel">
       <div class="form-row">
@@ -537,6 +551,8 @@ function renderSettingsPage() {
       </div>
       <div class="note">提示：优先级影响破环时放弃哪条边，以及同强度规则的覆盖关系。</div>
     </div>
+    </section>
+    <section ${firstRun || state.settingsTab !== 'appearance' ? 'hidden' : ''}>
     <h2>界面</h2>
     <div class="panel">
       <div class="form-row">
@@ -547,10 +563,27 @@ function renderSettingsPage() {
       </div>
       <div class="note">界面文案先提供简体中文，后续再补英文。</div>
     </div>
+    </section>
   `;
 }
 
 function bindSettingsPage() {
+  $('#manualPaths').ontoggle = event => { state.pathEditing = event.target.open; };
+  const capturePaths = () => {
+    state.pathDraft = {
+      gameDir: $('#path_gameDir').value,
+      localModsDir: $('#path_localModsDir').value,
+      userDataDir: $('#path_userDataDir').value,
+      workshopDirs: $('#path_workshopDirs').value.split(/\r?\n/),
+    };
+    state.pathFormDirty = true;
+    $('#pathDraftNotice').classList.remove('hidden');
+  };
+  $$('[data-settings-tab]').forEach(btn => { btn.onclick = () => {
+    state.settingsTab = btn.dataset.settingsTab;
+    render();
+  }; });
+  $$('[id^="path_"]').forEach(input => { input.oninput = capturePaths; });
   $$('[data-fill]').forEach(a => {
     a.onclick = (e) => {
       e.preventDefault();
@@ -559,6 +592,7 @@ function bindSettingsPage() {
         input.value = a.dataset.append
           ? Array.from(new Set([...input.value.split(/\r?\n/).map(p => p.trim()).filter(Boolean), a.dataset.val])).join('\n')
           : a.dataset.val;
+        capturePaths();
         input.focus();
       }
     };
@@ -580,6 +614,8 @@ function bindSettingsPage() {
   if (confirmBtn) confirmBtn.onclick = async () => {
     try {
       await api('/api/config/update', { method: 'POST', body: Object.assign(pathSettings(), { firstRunDone: true }) });
+      state.pathFormDirty = false;
+      state.pathDraft = null;
       await loadAll(); render(); toast('首次设置已完成', 'ok');
     } catch (e) { showError(e); }
   };
@@ -590,19 +626,24 @@ function bindSettingsPage() {
       await loadAll(); toast('规则来源优先级已更新', 'ok');
     } catch (err) { showError(err); }
   };
-  $('#savePathsBtn').onclick = async () => {
+  const savePaths = $('#savePathsBtn');
+  if (savePaths) savePaths.onclick = async () => {
     if (!await confirmDiscardDraft('保存路径会重新读取目标游戏配置，当前未保存的启用草稿会被替换。继续吗？')) return;
     try {
       await api('/api/config/update', { method: 'POST', body: pathSettings() });
       setDirty(false);
+      state.pathFormDirty = false;
+      state.pathDraft = null;
       await loadAll(); render(); toast('路径已保存并重新扫描', 'ok');
     } catch (e) { showError(e); }
   };
   $('#reprobeBtn').onclick = async () => {
+    if (state.pathFormDirty && !await confirmOrCancel('重新探测会替换尚未保存的路径输入，继续吗？', {title: '路径尚未保存', confirmLabel: '重新探测'})) return;
     if (!await confirmDiscardDraft('重新探测可能切换自动选择的游戏路径，当前未保存的草稿会被替换。继续吗？')) return;
     try {
       await api('/api/probe/refresh', { method: 'POST', body: {} });
       setDirty(false);
+      state.pathDraft = null; state.pathFormDirty = false;
       await loadAll(); render(); toast('已重新探测', 'ok');
     } catch (e) { showError(e); }
   };
@@ -930,7 +971,7 @@ async function init() {
   $('#saveBtn').onclick = saveActive;
   $('#dismissErrorBtn').onclick = () => $('#errorPanel').classList.add('hidden');
   window.addEventListener('beforeunload', event => {
-    if (state.dirty || state.busy) { event.preventDefault(); event.returnValue = ''; }
+    if (state.dirty || state.pathFormDirty || state.busy) { event.preventDefault(); event.returnValue = ''; }
   });
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
@@ -946,7 +987,7 @@ async function init() {
     };
   });
   $('#quitBtn').onclick = async () => {
-    const okQuit = await confirmOrCancel('退出 RimGo？正在运行的服务会停止，未保存的草稿会丢失。', { title: '退出程序', confirmLabel: '退出', danger: true });
+    const okQuit = await confirmOrCancel('退出 RimGo？正在运行的服务会停止，未保存的草稿和路径输入会丢失。', { title: '退出程序', confirmLabel: '退出', danger: true });
     if (!okQuit) return;
     try { await api('/api/quit', { method: 'POST', body: {} }); } catch (e) {}
     state.dirty = false;
