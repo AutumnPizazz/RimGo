@@ -37,8 +37,9 @@ function renderIssuePanel() {
     <button id="issueErrors" class="small issue-error">错误 ${counts.error}</button>
     <button id="issueWarnings" class="small issue-warning">警告 ${counts.warning}</button>
     <button id="issueInfo" class="small">提示 ${counts.info}</button>
-    <span class="note grow">诊断基于当前启用草稿</span><button id="fullDiagnosticsBtn" class="small">完整诊断</button>
+    <span class="note grow">${state.diagnosticsLoading ? '正在更新草稿诊断…' : '诊断基于当前启用草稿'}</span><button id="fullDiagnosticsBtn" class="small">完整诊断</button>
   </div>
+  ${renderDiagnosticsWarning()}
   <section id="issueDrawer" class="issue-drawer" aria-label="当前草稿问题" ${state.issuesOpen ? '' : 'hidden'}>
     <div class="issue-filters"><label for="issueSeverity">显示级别</label><select id="issueSeverity">${[['all','全部'],['error','错误'],['warning','警告'],['info','提示']].map(([value,label]) => `<option value="${value}" ${state.issueSeverity === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
     <div class="list">${renderDiagnosticCards(items)}</div>
@@ -58,6 +59,7 @@ function updateIssuePanel() {
 }
 
 function bindIssuePanel() {
+  bindDiagnosticsRetry($('#issuePanel'));
   $('#issueToggle').onclick = () => { state.issuesOpen = !state.issuesOpen; updateIssuePanel(); };
   for (const [id, severity] of [['issueErrors','error'],['issueWarnings','warning'],['issueInfo','info']]) {
     document.getElementById(id).onclick = () => { state.issuesOpen = true; state.issueSeverity = severity; updateIssuePanel(); };
@@ -71,13 +73,23 @@ function bindIssuePanel() {
 function renderDiagnosticsPage() {
   const counts = diagnosticCounts();
   let html = '<div class="page-heading"><span class="eyebrow">DIAGNOSTICS</span><h1>诊断</h1><p class="muted">先处理错误，再确认警告。定位模组不会静默清除你的筛选条件。</p></div>';
+  html += renderDiagnosticsWarning();
   for (const [severity,label] of [['error','错误'],['warning','警告'],['info','提示']]) {
     html += `<h2>${label} <span class="tag">${counts[severity]}</span></h2><div class="list">${renderDiagnosticCards(state.diagnostics.filter(d => d.severity === severity))}</div>`;
   }
   return html;
 }
 
-function bindDiagnosticsPage() { bindDiagnosticActions($('#view')); }
+function bindDiagnosticsPage() { bindDiagnosticActions($('#view')); bindDiagnosticsRetry($('#view')); }
+
+function renderDiagnosticsWarning() {
+  return state.diagnosticsError ? '<div class="unsaved" role="status">草稿诊断更新失败，当前显示上次结果。<button id="diagRetryBtn" class="small">重试诊断</button></div>' : '';
+}
+
+function bindDiagnosticsRetry(root) {
+  const retry = $('#diagRetryBtn', root);
+  if (retry) retry.onclick = refreshDiagnostics;
+}
 
 function bindDiagnosticActions(root) {
   $$('[data-jump]', root).forEach(btn => { btn.onclick = () => locateMod(btn.dataset.jump); });
@@ -108,6 +120,7 @@ function locateMod(id, clearFilters = false) {
   state.locate = {id: raw || id, hidden, absent: !raw && !mod};
   state.workspaceTab = raw ? 'active' : 'library';
   state.selected = {id: raw || id, path: ''};
+  state.resetDetailScroll = true;
   state.detailOpen = true;
   state.detailTab = 'issues';
   state.page = 'mods';

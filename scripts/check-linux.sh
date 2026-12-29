@@ -16,7 +16,9 @@ if command -v node >/dev/null 2>&1; then
   for script in internal/server/web/*.js; do
     node --check "$script"
   done
-  node --check scripts/check-browser.mjs
+  for script in scripts/check-*.mjs; do
+    node --check "$script"
+  done
 fi
 echo "== gofmt =="
 unformatted="$(gofmt -l .)"

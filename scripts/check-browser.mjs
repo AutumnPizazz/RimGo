@@ -361,6 +361,19 @@ try {
   assert.equal(await readFile(fixture.modsConfig, 'utf8'), '<ModsConfigData><broken>');
   assert.deepEqual((await getJSON('/api/backups')).backups.map(backup => backup.name), backupsBeforeCancel);
   console.log('通过：官方内容缺失、配置缺失、配置无法解析的取消路径均不写文件、不新增备份。');
+  // 请求失败不能伪装退出成功；收到服务确认后移除工作区和保存快捷键。
+  await page.route('**/api/quit', route => route.abort());
+  await page.locator('#quitBtn').click();
+  await page.locator('#confirmOk').click();
+  await page.locator('#errorPanel').waitFor();
+  assert.equal(await page.locator('#app').count(), 1);
+  await page.unroute('**/api/quit');
+  await page.locator('#quitBtn').click();
+  await page.locator('#confirmOk').click();
+  await page.locator('#app').waitFor({state: 'detached'});
+  assert.match(await page.locator('body').textContent(), /RimGo 已退出/);
+  await page.keyboard.press('Control+s');
+  console.log('通过：退出失败保留界面，服务确认后显示退出状态并停用保存快捷键。');
   assert.deepEqual(pageErrors, []);
 } finally {
   await browser.close();

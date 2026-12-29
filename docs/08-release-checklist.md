@@ -27,10 +27,12 @@
 普通 `go test ./...` 不需要 Node 或浏览器；显式运行浏览器验收时，需要 Node.js、Playwright 和其 Chromium。Playwright 只作为开发验收工具，不参与应用构建或运行。
 
 ```bash
-RIMGO_BROWSER_TEST=1 go test -count=1 -timeout=90s -run TestBrowserSmoke -v ./internal/server
+RIMGO_BROWSER_TEST=1 go test -count=1 -timeout=180s -run 'TestBrowser(Smoke|Workspace)$' -v ./internal/server
 ```
 
-`scripts/check-browser.mjs` 默认通过 Node 模块解析寻找 `playwright`；已有独立安装时，可通过 `RIMGO_PLAYWRIGHT_MODULE` 指向包目录，通过 `RIMGO_BROWSER_EXECUTABLE` 指定已安装的 Chromium 可执行文件。Go 测试创建临时游戏与应用数据目录，启动真实 HTTP 服务并注入确定的进程检测结果，结束时自动清理夹具。浏览器页面只允许访问该测试服务。
+`scripts/check-browser.mjs` 和 `scripts/check-workspace.mjs` 默认通过 Node 模块解析寻找 `playwright`；已有独立安装时，可通过 `RIMGO_PLAYWRIGHT_MODULE` 指向包目录，通过 `RIMGO_BROWSER_EXECUTABLE` 指定已安装的 Chromium 可执行文件。Go 测试创建临时游戏与应用数据目录，启动真实 HTTP 服务并注入确定的进程检测结果，结束时自动清理夹具。浏览器页面只允许访问该测试服务。
+
+`TestBrowserSmoke` 验证核心操作与安全写入，`TestBrowserWorkspace` 使用 600 项长名称模组及缺失、重复、损坏条目验证布局和大列表交互。后者覆盖 1366×768、1920×1080、900×700、683×384、375×740、320×640，断言无横向溢出、列表保持可操作高度，检查模组选择、滚动、密度、分栏、键盘、窄窗详情及低频页面。可设置 `RIMGO_BROWSER_ARTIFACT_DIR` 保存截图；大列表测试不写游戏文件、不新增备份。完整工作台验收结果见 [WebUI 工作台改造与验收](09-webui-refresh.md)。
 
 ## 统一检查与分发
 

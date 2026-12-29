@@ -122,6 +122,22 @@ function guardAsyncActions(root) {
   });
 }
 
+function bindTabKeys(root) {
+  $$('[role=tablist]', root).forEach(list => {
+    const tabs = $$('[role=tab]', list);
+    tabs.forEach(tab => { tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1; });
+    list.onkeydown = event => {
+      const index = tabs.indexOf(event.target);
+      if (index < 0) return;
+      const positions = {ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1};
+      if (!(event.key in positions)) return;
+      event.preventDefault();
+      const tab = tabs[positions[event.key]];
+      tab.focus({preventScroll: true}); tab.click();
+    };
+  });
+}
+
 async function confirmDiscardDraft(message) {
   return !state.dirty || confirmOrCancel(message, {title: '替换未保存的草稿', confirmLabel: '替换草稿', danger: true});
 }

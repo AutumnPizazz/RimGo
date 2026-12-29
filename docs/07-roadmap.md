@@ -16,6 +16,9 @@ Linux 自动验收已覆盖五个目标交叉编译、全量竞态检测、Windo
 
 本轮小阶段及验收状态见 [M4 阶段目标与发布验收](08-release-checklist.md)。
 
+**WebUI 工作台改造（已完成）**
+顶部导航、详情与双列表、问题抽屉、排序预览、统一模态与草稿保护，以及方案/备份/设置和密度/分栏适配已实现。分阶段提交和实际验收范围见 [WebUI 工作台改造与验收](09-webui-refresh.md)，不将本轮界面改造扩大到下载、分组或排序算法调整。
+
 ## 当前实现对照
 
 - 领域层：`internal/rimworld`（XML 树、`About.xml`、`ModsConfig.xml`、`LoadFolders.xml`、旧式 packageId、静态诊断、副本选择与 `_steam` 后缀）

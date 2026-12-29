@@ -11,6 +11,8 @@ const state = {
   missing: [],
   notes: [],
   diagnostics: [],
+  diagnosticsLoading: false,
+  diagnosticsError: false,
   state: null,
   filter: '',
   sourceFilter: 'ALL',
@@ -25,6 +27,9 @@ const state = {
   librarySource: 'ALL',
   libraryMode: 'inactive',
   workspaceTab: 'active',
+  density: 'standard',
+  listSplit: 45,
+  modIndex: new Map(),
   activeProblem: 'ALL',
   issuesOpen: false,
   issueSeverity: 'all',
@@ -87,14 +92,13 @@ function toast(msg, kind = '') {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 4500);
 }
 
-function modId(m) { return (m.packageId || '').toLowerCase(); }
 function normId(s) { return String(s || '').trim().toLowerCase().replace(/_steam$/, ''); }
 
 function activeEntry(id) {
   const key = normId(id);
   const paths = state.preferredCopies[key];
-  const path = paths && paths[(/_steam$/i.test(id) ? 'steam' : 'bare')];
-  return state.mods.find(m => m.path === path) || null;
+  const path = paths && paths[(/_steam$/i.test(String(id).trim()) ? 'steam' : 'bare')];
+  return state.modIndex.get(path) || null;
 }
 
 function activeDisplayName(id) {
@@ -164,10 +168,13 @@ async function loadAll() {
     api('/api/community-rules'),
   ]);
   state.mods = modsResp.mods || [];
+  state.modIndex = new Map(state.mods.map(m => [m.path, m]));
   state.preferredCopies = modsResp.preferredCopies || {};
   state.missing = modsResp.missing || [];
   state.notes = modsResp.notes || [];
   state.diagnostics = diagResp.diagnostics || [];
+  state.diagnosticsLoading = false;
+  state.diagnosticsError = false;
   state.profiles = profResp.profiles || [];
   if (!state.profiles.some(p => p.id === state.profileID)) state.profileID = state.profiles[0] && state.profiles[0].id || '';
   state.profileDetail = state.profileID ? await api('/api/profiles/' + encodeURIComponent(state.profileID)) : null;
@@ -205,18 +212,20 @@ function setDirty(v) {
   updateShell();
   if (v) {
     refreshDiagnostics();
-  } else {
-    state.unsavedBanner = false;
   }
 }
 
 let diagSeq = 0;
 async function refreshDiagnostics() {
   const seq = ++diagSeq;
+  state.diagnosticsLoading = true;
+  state.diagnosticsError = false;
+  if (state.page === 'mods') updateIssuePanel();
   try {
     const resp = await api('/api/diagnostics', { method: 'POST', body: { activeMods: state.active } });
     if (seq !== diagSeq) return;
     state.diagnostics = resp.diagnostics || [];
+    state.diagnosticsLoading = false;
     updateBadge();
     if (state.page === 'mods') {
       renderWorkspaceLists();
@@ -225,9 +234,16 @@ async function refreshDiagnostics() {
         $('#modDetail').innerHTML = renderDetailContent();
         bindDetail();
         guardAsyncActions($('#modDetail'));
+        bindTabKeys($('#modDetail'));
       }
     } else if (state.page === 'diagnostics') render();
-  } catch (e) { /* 草稿诊断失败不打断交互 */ }
+  } catch {
+    if (seq !== diagSeq) return;
+    state.diagnosticsLoading = false;
+    state.diagnosticsError = true;
+    if (state.page === 'mods') updateIssuePanel();
+    else if (state.page === 'diagnostics') render();
+  }
 }
 
 function normalizedRuleObj(raw) {
@@ -240,11 +256,6 @@ function normalizedRuleObj(raw) {
   return obj;
 }
 
-function ruleIsEmpty(obj) {
-  return !Object.keys(obj.loadAfter).length && !Object.keys(obj.loadBefore).length &&
-    !Object.keys(obj.incompatibleWith).length && !obj.loadTop.value && !obj.loadBottom.value;
-}
-
 // ---------- 页面渲染 ----------
 
 function render() {
@@ -255,6 +266,7 @@ function render() {
   const selection = focused && focused.matches('input[type=search], input[type=text], textarea')
     ? [focused.selectionStart, focused.selectionEnd] : null;
   $$('[data-scroll]', view).forEach(el => { state.scroll[el.dataset.scroll] = el.scrollTop; });
+  if (state.resetDetailScroll) { state.scroll.detail = 0; state.resetDetailScroll = false; }
   const mainScroll = $('#main').scrollTop;
   $('#main').classList.toggle('workspace-page', state.page === 'mods');
   switch (state.page) {
@@ -267,6 +279,7 @@ function render() {
   $$('[data-scroll]', view).forEach(el => { el.scrollTop = state.scroll[el.dataset.scroll] || 0; });
   $('#main').scrollTop = mainScroll;
   guardAsyncActions(view);
+  bindTabKeys(view);
   const next = focusID && document.getElementById(focusID);
   if (next) {
     next.focus({ preventScroll: true });
@@ -670,6 +683,7 @@ function bindSettingsPage() {
 // ---------- 详情面板 ----------
 
 function openDetail(id, path = '') {
+  if (!state.selected || state.selected.id !== id || state.selected.path !== path) state.resetDetailScroll = true;
   state.selected = { id, path };
   state.detailOpen = true;
   render();
@@ -696,10 +710,10 @@ function renderDetailContent() {
     <div class="detail-heading"><div><span class="eyebrow">模组详情</span><h2>${esc(m ? (m.name || m.packageId) : id)}</h2></div><button class="small" id="closeDetail">收起</button></div>
     ${activeIndex >= 0 ? `<div class="actions-row detail-actions"><button id="detailUpBtn" class="small" ${activeIndex === 0 ? 'disabled' : ''}>上移</button><button id="detailDownBtn" class="small" ${activeIndex === state.active.length - 1 ? 'disabled' : ''}>下移</button><span class="note">第 ${activeIndex + 1} 位</span></div>` : ''}
     <div class="detail-tabs" role="tablist" aria-label="详情分类">
-      ${[['overview','概览'],['rules','依赖与规则'],['issues','相关问题']].map(([key,label]) => `<button id="detailTab-${key}" role="tab" aria-selected="${state.detailTab === key}" data-detail-tab="${key}">${label}</button>`).join('')}
+      ${[['overview','概览'],['rules','依赖与规则'],['issues','相关问题']].map(([key,label]) => `<button id="detailTab-${key}" role="tab" aria-controls="detailPanel-${key}" aria-selected="${state.detailTab === key}" data-detail-tab="${key}">${label}</button>`).join('')}
     </div>
-    <section ${state.detailTab !== 'overview' ? 'hidden' : ''}>
-    ${m && m.previewPath ? `<div style="margin:8px 0"><img class="preview-thumb" alt="缩略图" src="/api/preview?packageId=${encodeURIComponent(m.packageId)}" onerror="this.closest('div').style.display='none'"></div>` : ''}
+    <section id="detailPanel-overview" role="tabpanel" aria-labelledby="detailTab-overview" ${state.detailTab !== 'overview' ? 'hidden' : ''}>
+    ${m && m.previewPath ? `<div style="margin:8px 0"><img class="preview-thumb" alt="缩略图" src="/api/preview?packageId=${encodeURIComponent(id)}" onerror="this.closest('div').style.display='none'"></div>` : ''}
     ${m ? `
       <div class="detail-body">
         <div><span class="label">packageId：</span>${esc(m.packageId)} <button class="small" data-copy="${esc(m.packageId)}">复制</button> ${m.legacyId ? '<span class="tag">旧式 ID</span>' : ''} ${m.disabled ? '<span class="tag warn">物理禁用</span>' : ''}</div>
@@ -714,9 +728,9 @@ function renderDetailContent() {
         <div><span class="label">描述：</span><pre>${esc((m.description || '').slice(0, 1500))}</pre></div>
       </div>
     ` : `<div class="muted">启用列表里的这个 ID 找不到对应模组目录，会原样保留。</div>`}
-    ${m && state.mods.filter(item => normId(item.packageId) === n).length > 1 ? '<p class="note">存在多个副本；当前查看来源不会改变加载副本，启用列表按既定来源优先级解析。</p>' : ''}
+    ${m && state.mods.filter(item => normId(item.packageId) === n).length > 1 ? `<details class="copy-details"><summary>存在多个副本</summary><p class="note">下列信息只供查看，加载副本按既定来源优先级解析。</p>${state.mods.filter(item => normId(item.packageId) === n).map(item => `<p class="note">${item.path === m.path ? '当前解析 · ' : ''}${esc(sourceLabel(item))} · ${item.unparseable ? '无法解析 · ' : ''}${esc(item.path)}</p>`).join('')}</details>` : ''}
     </section>
-    <section ${state.detailTab !== 'rules' ? 'hidden' : ''}>
+    <section id="detailPanel-rules" role="tabpanel" aria-labelledby="detailTab-rules" ${state.detailTab !== 'rules' ? 'hidden' : ''}>
     <h3>依赖</h3>${deps || '<span class="muted">无</span>'}
     <h3>生效规则与来源</h3>
     ${m && m.rules && (m.rules.order || []).length ? (m.rules.order || []).map(r => `<div class="note">
@@ -747,7 +761,7 @@ function renderDetailContent() {
     </div>
     <p class="note">规则修改立即保存到 RimGo；启用列表仍需“保存到游戏”。</p>
     </section>
-    <section ${state.detailTab !== 'issues' ? 'hidden' : ''}>
+    <section id="detailPanel-issues" role="tabpanel" aria-labelledby="detailTab-issues" ${state.detailTab !== 'issues' ? 'hidden' : ''}>
     <h3>相关诊断</h3>
     <div class="list">${renderDiagnosticCards(violations)}</div>
     </section>
@@ -974,6 +988,8 @@ async function init() {
     if (state.dirty || state.pathFormDirty || state.busy) { event.preventDefault(); event.returnValue = ''; }
   });
   document.addEventListener('keydown', event => {
+    if (!$('#app')) return;
+    if (event.key === 'Escape' && !activeModal && !state.busy && state.page === 'mods' && state.detailOpen && window.matchMedia('(max-width: 1200px)').matches) { state.detailOpen = false; render(); $('#showDetailBtn').focus(); }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       if (!activeModal && !state.busy && state.state) withBusy('保存到游戏', saveActive);
@@ -989,8 +1005,9 @@ async function init() {
   $('#quitBtn').onclick = async () => {
     const okQuit = await confirmOrCancel('退出 RimGo？正在运行的服务会停止，未保存的草稿和路径输入会丢失。', { title: '退出程序', confirmLabel: '退出', danger: true });
     if (!okQuit) return;
-    try { await api('/api/quit', { method: 'POST', body: {} }); } catch (e) {}
+    await api('/api/quit', { method: 'POST', body: {} });
     state.dirty = false;
+    state.pathFormDirty = false;
     document.body.innerHTML = '<div style="padding:40px;text-align:center">RimGo 已退出，可以关闭此页面。</div>';
   };
   guardAsyncActions($('#app'));

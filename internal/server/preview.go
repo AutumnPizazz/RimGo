@@ -23,16 +23,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 
 	key := rimworld.NormalizeID(pkg)
-	var found *rimworld.Mod
-	for _, m := range mods {
-		if m == nil || rimworld.NormalizeID(m.PackageID) != key {
-			continue
-		}
-		// 同 packageId 多副本时优先带缩略图的那份
-		if found == nil || found.PreviewPath == "" {
-			found = m
-		}
-	}
+	found := rimworld.SelectModCopy(rimworld.IndexMods(mods)[key], rimworld.HasSteamSuffix(pkg))
 	if found == nil || found.PreviewPath == "" {
 		writeError(w, newAPIError(http.StatusNotFound, "preview_not_found", "该模组没有 Preview.png", pkg))
 		return

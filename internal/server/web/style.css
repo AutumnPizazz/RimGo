@@ -1,3 +1,4 @@
+/* 基础组件、工作台、问题面板与管理页面。响应式规则统一置于末尾。 */
 :root {
   color-scheme: light;
   --bg: #f3f5f8;
@@ -31,7 +32,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 input:not([type=checkbox]):not([type=file]), select, textarea { padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); min-width: 0; max-width: 100%; }
 input[type=search] { min-width: 200px; }
 textarea { resize: vertical; }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
 .muted, .note, .meta { color: var(--muted); }
 .note, .meta { font-size: 12px; overflow-wrap: anywhere; }
 #app { height: 100dvh; display: flex; flex-direction: column; }
@@ -79,7 +80,7 @@ summary { cursor: pointer; font-weight: 600; }
 .sev-warning { border-left: 3px solid var(--warning); }
 .sev-info { border-left: 3px solid var(--accent); }
 .unsaved { background: #fff8e6; border: 1px solid #e8d294; padding: 8px 12px; border-radius: var(--radius); margin: 10px 0; font-size: 13px; }
-.toast { position: fixed; top: 78px; right: 24px; z-index: 40; max-width: min(480px, calc(100vw - 32px)); background: var(--text); color: #fff; padding: 12px 16px; border-radius: var(--radius); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.toast { position: fixed; top: auto; right: 24px; z-index: 40; max-width: min(480px, calc(100vw - 32px)); background: var(--text); color: #fff; padding: 12px 16px; border-radius: var(--radius); box-shadow: var(--shadow); overflow-wrap: anywhere; bottom: 52px; }
 .toast.error { background: var(--danger); }
 .toast.ok { background: var(--ok); }
 .modal-backdrop { position: fixed; inset: 0; background: #16243a66; display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
@@ -94,35 +95,16 @@ summary { cursor: pointer; font-weight: 600; }
 .form-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
 .preview-thumb { max-width: 100%; max-height: 160px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg); }
 .confirm-message { line-height: 1.7; max-height: 50dvh; overflow: auto; overflow-wrap: anywhere; }
-@media (max-width: 1100px) {
-  .app-header { gap: 14px; padding: 10px 16px; flex-wrap: wrap; }
-  #nav { order: 3; width: 100%; overflow-x: auto; }
-  #nav button { padding: 6px 10px; }
-}
-@media (max-width: 640px) {
-  #main { padding: 16px; }
-  .app-footer { padding: 6px 12px; gap: 8px; }
-  #statusLine { display: none; }
-  #draftSummary { margin-left: 0; flex: 1; }
-  .global-actions { gap: 8px; }
-  .draft-status { max-width: 110px; white-space: normal; }
-  .kv { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .kv > :nth-child(even) { margin-bottom: 12px; }
-  .row { flex-wrap: wrap; }
-  .modal { padding: 18px; }
-}
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
-
-/* 工作台：先保证启用顺序的空间，详情可收起。 */
-.workspace-page { padding: 18px 20px !important; overflow: hidden !important; }
-.workspace-page #view { height: 100%; max-width: none; }
+/* 工作台优先保证启用顺序的空间，详情可收起。 */
+.workspace-page { padding: 18px 20px !important; overflow: hidden !important; display: flex; flex-direction: column; }
+.workspace-page #view { height: auto; max-width: none; flex: 1; width: 100%; min-height: 0; }
 .workbench { height: 100%; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex: none; }
 .workspace-heading h1 { font-size: 21px; margin: 2px 0; }
 .workspace-heading p { margin: 3px 0 0; }
 .eyebrow { display: block; font-size: 10px; letter-spacing: 1.3px; color: var(--muted); font-weight: 650; }
-.workspace-columns { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 14px; flex: 1; min-height: 0; }
-.workspace-columns.detail-open { grid-template-columns: minmax(240px, 280px) minmax(0, .9fr) minmax(0, 1.1fr); }
+.workspace-columns { display: grid; grid-template-columns: minmax(0, var(--library-size)) 10px minmax(0, var(--active-size)); gap: 14px; flex: 1; min-height: 0; column-gap: 0; position: relative; }
+.workspace-columns.detail-open { grid-template-columns: minmax(240px, 280px) minmax(0, var(--library-size)) 10px minmax(0, var(--active-size)); }
 .mod-pane, .detail-pane { min-width: 0; min-height: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); overflow: hidden; }
 .mod-pane { display: flex; flex-direction: column; }
 .pane-header { padding: 14px; border-bottom: 1px solid var(--border); flex: none; }
@@ -131,7 +113,7 @@ summary { cursor: pointer; font-weight: 600; }
 .pane-title h2 { margin: 0; font-size: 15px; }
 .pane-title select { padding: 3px 8px; font-size: 12px; }
 .pane-header input[type=search] { width: 100%; min-width: 0; background: #f7f9fc; }
-.pane-filter { margin-top: 8px; font-size: 12px; }
+.pane-filter { margin-top: 8px; font-size: 12px; flex-wrap: wrap; }
 .pane-filter select { padding: 3px 6px; font-size: 12px; }
 .pane-filter .note { margin-right: auto; }
 .mod-list { overflow: auto; flex: 1; min-height: 0; padding: 4px; scrollbar-gutter: stable; }
@@ -147,9 +129,9 @@ summary { cursor: pointer; font-weight: 600; }
 .row-indicators { display: flex; align-items: flex-end; flex-direction: column; gap: 3px; flex: none; }
 .source-label { font-size: 10px; color: var(--muted); }
 .detail-pane { display: none; padding: 16px; overflow: auto; overflow-wrap: anywhere; }
-.detail-open .detail-pane { display: block; }
+.detail-open .detail-pane { display: block; margin-right: 14px; }
 .detail-heading { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; }
-.detail-heading h2 { margin: 6px 0 12px; font-size: 17px; }
+.detail-heading h2 { margin: 6px 0 12px; font-size: 17px; max-height: 120px; overflow: auto; }
 .detail-heading > div { min-width: 0; }
 .detail-tabs { display: flex; border-bottom: 1px solid var(--border); gap: 2px; margin-bottom: 14px; }
 .detail-tabs button { border: 0; border-radius: 0; font-size: 12px; padding: 7px; color: var(--muted); }
@@ -160,26 +142,7 @@ summary { cursor: pointer; font-weight: 600; }
 .empty-state { padding: 30px 16px; text-align: center; color: var(--muted); font-size: 13px; }
 .workspace-note { display: flex; justify-content: space-between; gap: 8px; flex: none; }
 .workspace-mobile-tabs { display: none; }
-@media (max-width: 1200px) {
-  .workspace-columns.detail-open { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
-  .detail-open .detail-pane { position: fixed; inset: 130px 20px 60px auto; width: min(360px, calc(100vw - 40px)); z-index: 15; box-shadow: 0 10px 60px #16243a44; }
-  .workspace-heading { flex-wrap: wrap; gap: 8px; }
-}
-@media (max-width: 700px) {
-  .workspace-page { padding: 12px !important; }
-  .workbench { gap: 10px; }
-  .workspace-heading p, .workspace-heading .eyebrow, .workspace-note { display: none; }
-  .workspace-heading .actions-row { gap: 5px; }
-  .workspace-heading button { padding: 5px 7px; font-size: 12px; }
-  .workspace-mobile-tabs { display: flex; gap: 6px; }
-  .workspace-mobile-tabs button { flex: 1; }
-  .workspace-mobile-tabs [aria-selected=true] { color: var(--accent); border-color: #a3bbed; background: var(--accent-soft); }
-  .workspace-columns, .workspace-columns.detail-open { grid-template-columns: minmax(0, 1fr); }
-  [data-mobile-tab=active] .library-pane, [data-mobile-tab=library] .active-pane { display: none; }
-  .mod-row { flex-wrap: nowrap; }
-}
-
-/* 问题和排序差异在当前操作上下文中展示。 */
+/* 问题与排序差异在当前操作上下文中展示。 */
 #issuePanel { flex: none; min-height: 0; }
 .issue-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .issue-bar button { border-color: transparent; }
@@ -198,7 +161,6 @@ summary { cursor: pointer; font-weight: 600; }
 .locate-notice { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #bcd0f6; border-radius: var(--radius); background: var(--accent-soft); font-size: 12px; flex: none; }
 .locate-notice span { flex: 1; overflow-wrap: anywhere; }
 .mod-row.located { box-shadow: inset 3px 0 var(--accent); }
-.pane-filter { flex-wrap: wrap; }
 .sort-modal { max-width: 960px; display: flex; flex-direction: column; overflow: hidden; }
 .sort-modal > div:first-child { flex: none; }
 .sort-modal h3 { margin: 5px 0 8px; }
@@ -210,28 +172,15 @@ summary { cursor: pointer; font-weight: 600; }
 .sort-table-heading { display: flex; gap: 12px; font-size: 12px; color: var(--muted); padding: 10px 12px; }
 .sort-table-heading span:first-child { width: 110px; }
 .sort-modal .actions { flex: none; padding-top: 12px; border-top: 1px solid var(--border); }
-@media (max-width: 700px) {
-  .issue-bar { gap: 3px; padding: 5px; flex-wrap: wrap; }
-  .issue-bar > .note { display: none; }
-  .issue-bar button { padding: 4px 6px; }
-  .issue-drawer { max-height: 25dvh; }
-  .locate-notice { flex-wrap: wrap; }
-  .sort-position { width: 75px; }
-  .sort-row { flex-wrap: nowrap; }
-  .sort-row strong { overflow-wrap: anywhere; }
-}
-
+/* 持久错误和进行中反馈。 */
 .error-panel { display: flex; gap: 12px; align-items: start; border: 1px solid #e5b7bf; border-left: 3px solid var(--danger); background: #fff6f7; border-radius: var(--radius); padding: 12px 16px; margin-bottom: 12px; color: var(--danger); flex: none; overflow-wrap: anywhere; }
 .error-panel details { padding: 5px 0 0; border: 0; background: none; color: var(--text); font-size: 12px; }
 .error-panel pre { font: inherit; white-space: pre-wrap; max-height: 18dvh; overflow: auto; }
 .error-panel button { flex: none; }
-.workspace-page { display: flex; flex-direction: column; }
-.workspace-page #view { flex: 1; width: 100%; min-height: 0; height: auto; }
 .operation-status { color: var(--accent); font-weight: 600; }
 #nameInput { display: block; width: 100%; margin-top: 8px; }
 .field-error { color: var(--danger); font-size: 12px; }
-
-/* 低频页面沿用同一套层级；危险动作与日常载入分开。 */
+/* 低频页面沿用同一套层级，危险动作与日常载入分开。 */
 .page-heading { margin-bottom: 18px; }
 .page-heading h1 { margin-top: 4px; }
 .page-heading p { margin: 6px 0; max-width: 850px; font-size: 13px; }
@@ -256,15 +205,98 @@ summary { cursor: pointer; font-weight: 600; }
 .settings-tabs [aria-selected=true] { color: var(--accent); background: var(--accent-soft); }
 .path-summary { padding-bottom: 18px; }
 .path-panel { max-width: 1100px; }
-@media (max-width: 700px) {
-  .profiles-layout { grid-template-columns: minmax(0, 1fr); }
-  .profile-list { max-height: 220px; overflow: auto; }
-  .profile-detail { padding: 16px; }
-  .settings-tabs { flex-wrap: wrap; }
-}
 .path-overview { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 14px; margin: 0 0 20px; font-size: 13px; }
 .path-overview dt { color: var(--muted); }
 .path-overview dd { margin: 0; overflow-wrap: anywhere; }
 #manualPaths { border-color: #e6eaf1; background: #fbfcfe; }
 #manualPaths > summary { font-weight: 500; font-size: 13px; }
 #manualPaths .kv { margin-top: 20px; }
+/* 分栏与密度只保留在本次页面会话。 */
+.list-divider { cursor: col-resize; position: relative; touch-action: none; border-radius: 4px; }
+.list-divider::after { content: ''; position: absolute; top: 42%; bottom: 42%; width: 3px; left: 4px; border-radius: 3px; background: #c8d2e2; }
+.list-divider:hover, .list-divider.resizing { background: #dce7fa; }
+.list-divider:focus-visible { outline-offset: 0; }
+.density-control { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.density-control select { font-size: 12px; padding: 5px; }
+.density-compact .mod-row { min-height: 37px; padding: 4px 6px; }
+.density-compact .mod-select .meta { display: none; }
+.density-compact .row-indicators { flex-direction: row; align-items: center; }
+.density-compact .mod-select .name { font-size: 12px; }
+.detail-actions { margin-bottom: 10px; align-items: center; }
+.copy-details { margin-top: 12px; }
+.detail-heading > button { flex: none; white-space: nowrap; }
+
+/* 窗口宽度、短窗口和减少动态效果分别处理。 */
+@media (max-width: 1100px) {
+  .app-header { gap: 14px; padding: 10px 16px; flex-wrap: wrap; }
+  #nav { order: 3; width: 100%; overflow-x: auto; }
+  #nav button { padding: 6px 10px; }
+}
+@media (max-width: 640px) {
+  #main { padding: 16px; }
+  .app-footer { padding: 6px 12px; gap: 8px; }
+  #statusLine { display: none; }
+  #draftSummary { margin-left: 0; flex: 1; }
+  .global-actions { gap: 8px; }
+  .draft-status { max-width: 110px; white-space: normal; }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .kv > :nth-child(even) { margin-bottom: 12px; }
+  .row { flex-wrap: wrap; }
+  .modal { padding: 18px; }
+  .app-header .draft-status { display: none; }
+  .app-header { gap: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
+@media (max-width: 1200px) {
+  .workspace-columns.detail-open { grid-template-columns: minmax(0, var(--library-size)) 10px minmax(0, var(--active-size)); }
+  .detail-open .detail-pane { position: absolute; inset: 0 0 0 auto; width: min(360px, 100%); z-index: 15; box-shadow: 0 10px 60px #16243a44; margin: 0; }
+  .workspace-heading { flex-wrap: wrap; gap: 8px; }
+}
+@media (max-width: 700px) {
+  .workspace-page { padding: 12px !important; }
+  .workbench { gap: 7px; }
+  .workspace-heading p, .workspace-heading .eyebrow, .workspace-note { display: none; }
+  .workspace-heading .actions-row { gap: 5px; flex-wrap: wrap; max-width: 100%; padding-bottom: 4px; }
+  .workspace-heading button { padding: 5px 7px; font-size: 12px; }
+  .workspace-mobile-tabs { display: flex; gap: 6px; }
+  .workspace-mobile-tabs button { flex: 1; padding: 6px 8px; font-size: 12px; white-space: nowrap; }
+  .workspace-mobile-tabs [aria-selected=true] { color: var(--accent); border-color: #a3bbed; background: var(--accent-soft); }
+  .workspace-columns, .workspace-columns.detail-open { grid-template-columns: minmax(0, 1fr); }
+  [data-mobile-tab=active] .library-pane, [data-mobile-tab=library] .active-pane { display: none; }
+  .mod-row { flex-wrap: nowrap; }
+  .issue-bar { gap: 3px; padding: 5px; flex-wrap: wrap; }
+  .issue-bar > .note { display: none; }
+  .issue-bar button { padding: 4px 6px; }
+  .issue-drawer { max-height: 25dvh; }
+  .locate-notice { flex-wrap: wrap; }
+  .sort-position { width: 75px; }
+  .sort-row { flex-wrap: nowrap; }
+  .sort-row strong { overflow-wrap: anywhere; }
+  .profiles-layout { grid-template-columns: minmax(0, 1fr); }
+  .profile-list { max-height: 220px; overflow: auto; }
+  .profile-detail { padding: 16px; }
+  .settings-tabs { flex-wrap: wrap; }
+  .list-divider { display: none; }
+  .density-control { gap: 3px; }
+  .path-overview { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .path-overview dd { margin-bottom: 10px; }
+  .workspace-heading { min-width: 0; }
+  .workspace-heading button, .density-control { flex: none; }
+  .pane-header { padding: 10px; }
+  .pane-title { min-height: 24px; margin-bottom: 6px; }
+  .pane-title > .note { display: none; }
+  .pane-filter { gap: 4px; }
+  .pane-filter select { max-width: 82px; font-size: 11px; padding: 3px; }
+  .pane-filter .note { font-size: 10px; white-space: nowrap; }
+  .pane-filter .small { padding: 3px 4px; font-size: 10px; }
+  .wide-label { display: none; }
+  #issueInfo { display: none; }
+  #fullDiagnosticsBtn { margin-left: auto; }
+}
+@media (max-height: 600px) {
+  .workspace-page { overflow: auto !important; }
+  .workbench { height: auto; min-height: 100%; }
+  .workspace-columns { flex: none; height: max(360px, 55dvh); }
+}

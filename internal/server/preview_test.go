@@ -110,3 +110,26 @@ func TestWithinRoots(t *testing.T) {
 		t.Error("symlink inside roots should be allowed")
 	}
 }
+
+func TestPreviewUsesPreferredCopy(t *testing.T) {
+	f := newFixture(t)
+	steam := filepath.Join(f.wsDir, "67890", "About")
+	writeFile(t, filepath.Join(steam, "About.xml"), `<ModMetaData><packageId>test.dep</packageId><name>Steam Dep</name></ModMetaData>`)
+	writeFile(t, filepath.Join(f.modsDir, "DepMod", "About", "Preview.png"), "local preview")
+	writeFile(t, filepath.Join(steam, "Preview.png"), "steam preview")
+	c := newClient(t, newTestServer(t, f))
+	for _, test := range []struct{ id, want string }{{"test.dep", "local preview"}, {"test.dep_steam", "steam preview"}} {
+		resp, _, body := c.do("GET", "/api/preview?packageId="+test.id, nil, nil)
+		if resp.StatusCode != http.StatusOK || body != test.want {
+			t.Fatalf("%s: status=%d body=%q", test.id, resp.StatusCode, body)
+		}
+	}
+	if err := os.Remove(filepath.Join(f.modsDir, "DepMod", "About", "Preview.png")); err != nil {
+		t.Fatal(err)
+	}
+	// 首选副本缺图时不能借用另一个副本的图冒充。
+	resp, _, _ := c.do("GET", "/api/preview?packageId=test.dep", nil, nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("首选副本缺图: status=%d", resp.StatusCode)
+	}
+}
