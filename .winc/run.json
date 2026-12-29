@@ -19,8 +19,15 @@
       "env": {}
     },
     {
-      "name": "build",
+      "name": "try build",
       "command": "go build ./...",
+      "args": [],
+      "cwd": ".",
+      "env": {}
+    },
+    {
+      "name": "build",
+      "command": "go build -o rimgo ./cmd/rimgo",
       "args": [],
       "cwd": ".",
       "env": {}
