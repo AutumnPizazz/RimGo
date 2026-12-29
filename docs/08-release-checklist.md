@@ -1,6 +1,6 @@
 # M4 阶段目标与发布验收
 
-每阶段完成对应代码和文档、通过验收后单独提交，再继续下一阶段。以下是本轮收尾范围；Windows/macOS 实机结论需在对应平台实际执行后填写。
+每阶段完成对应代码和文档、通过验收后单独提交，再继续下一阶段。Windows/macOS 实机结论需在对应平台实际执行后填写。
 
 | 阶段 | 目标 | 验收标准 | 状态 |
 | --- | --- | --- | --- |
@@ -12,27 +12,26 @@
 ## 验收边界
 
 - 自动测试与浏览器验收使用临时目录，不写入玩家实际的 `ModsConfig.xml`。
-- 交叉编译只能证明目标平台可构建；Windows 文件锁、注册表、浏览器启动和 macOS 的权限、进程检测需实机确认。
+- 交叉编译只能证明目标平台可构建；Windows 文件锁、注册表、浏览器启动和 macOS 权限、进程检测需实机确认。
 - Windows 文件替换失败且回滚失败时保留的旧文件是恢复依据，不作为普通临时文件删除。
 
 ## 已执行的验收
 
-- 阶段 1：`go test -race -count=1 ./internal/store`、`go test ./...`、`go vet ./...`、Windows amd64 交叉编译及 `git diff --check` 通过。六个 Windows 写入夹具均通过；未据此宣称 Windows 实机验证通过。
-- 阶段 2：服务层竞态测试覆盖多个手动工坊目录和空列表在保存、重新探测、服务重启后的实际扫描结果；Chromium 浏览器验收覆盖首次确认保留自动模式、单个候选追加去重、多目录保存与扫描、清空、重新探测和页面重载。
-- 阶段 3：Chromium 对真实 HTTP 服务完成搜索与来源过滤、过滤后拖拽、撤销与诊断恢复、排序预览取消/应用、安全保存、方案草稿/写入、`lastProfile` 持久化、备份完整恢复。五类保存确认原因均验证取消不写文件，另验证进程运行时拒绝写入。修复搜索失焦、撤销后诊断过期，以及普通保存/方案写入的诊断确认顺序；Go 接口测试覆盖多项同时阻塞时的确认顺序及确认完成前不生成备份。
-- 阶段 4：启用 Chromium 的 `scripts/check-linux.sh` 通过，含普通和竞态测试及五个构建目标；`scripts/check-release.sh v0.1.0-check` 从仓库外目录调用通过，五个二进制和十份配套文档的校验和、文档原样复制、目标元数据与 Linux amd64 实际版本输出均通过。另验收无效版本号被拒绝、旧输出文件不被删除也不进入本次校验和；Windows/macOS 实机项仍待执行。
+阶段 1–3 的自动验收已通过：`go test -race -count=1 ./internal/store`、`go test ./...`、`go vet ./...`、Windows amd64 交叉编译及 `git diff --check`，六个 Windows 写入夹具通过；服务层竞态测试覆盖多个和空工坊目录在保存、重新探测、重启后的扫描结果；Chromium 对核心流程的验收见 `09-webui-refresh.md`。途中修复搜索失焦、撤销后诊断过期和普通保存/方案写入的诊断确认顺序，Go 接口测试覆盖多项阻塞时的确认顺序及确认完成前不生成备份。
+
+阶段 4 自动项通过：启用 Chromium 的 `scripts/check-linux.sh` 和从仓库外调用的 `scripts/check-release.sh v0.1.0-check` 验证五个二进制、配套文档校验和、文档原样复制、目标元数据与 Linux amd64 版本输出；无效版本号被拒绝，旧输出文件不删除也不进入本次校验和。Windows/macOS 实机项仍待执行。
 
 ## 可选浏览器验收
 
-普通 `go test ./...` 不需要 Node 或浏览器；显式运行浏览器验收时，需要 Node.js、Playwright 和其 Chromium。Playwright 只作为开发验收工具，不参与应用构建或运行。
+普通 `go test ./...` 不需要 Node 或浏览器；显式运行浏览器验收时需要 Node.js、Playwright 和其 Chromium。Playwright 只作为开发验收工具，不参与应用构建或运行。
 
 ```bash
 RIMGO_BROWSER_TEST=1 go test -count=1 -timeout=180s -run 'TestBrowser(Smoke|Workspace)$' -v ./internal/server
 ```
 
-`scripts/check-browser.mjs` 和 `scripts/check-workspace.mjs` 默认通过 Node 模块解析寻找 `playwright`；已有独立安装时，可通过 `RIMGO_PLAYWRIGHT_MODULE` 指向包目录，通过 `RIMGO_BROWSER_EXECUTABLE` 指定已安装的 Chromium 可执行文件。Go 测试创建临时游戏与应用数据目录，启动真实 HTTP 服务并注入确定的进程检测结果，结束时自动清理夹具。浏览器页面只允许访问该测试服务。
+`scripts/check-browser.mjs` 和 `scripts/check-workspace.mjs` 默认通过 Node 模块解析寻找 `playwright`；已有独立安装时，可通过 `RIMGO_PLAYWRIGHT_MODULE` 指向包目录，通过 `RIMGO_BROWSER_EXECUTABLE` 指定 Chromium 可执行文件。Go 测试创建临时游戏与应用数据目录，启动真实 HTTP 服务并注入确定的进程检测结果，结束时自动清理夹具；浏览器页面只允许访问该测试服务。
 
-`TestBrowserSmoke` 验证核心操作与安全写入，`TestBrowserWorkspace` 使用 600 项长名称模组及缺失、重复、损坏条目验证布局和大列表交互。后者覆盖 1366×768、1920×1080、900×700、683×384、375×740、320×640，断言无横向溢出、列表保持可操作高度，检查模组选择、滚动、密度、分栏、键盘、窄窗详情及低频页面。可设置 `RIMGO_BROWSER_ARTIFACT_DIR` 保存截图；大列表测试不写游戏文件、不新增备份。完整工作台验收结果见 [WebUI 工作台改造与验收](09-webui-refresh.md)。
+`TestBrowserSmoke` 验证核心操作与安全写入，`TestBrowserWorkspace` 使用 600 项长名称模组及缺失、重复、损坏条目验证布局和大列表交互，覆盖桌面到窄窗的六种尺寸并检查无横向溢出、列表可操作高度、密度、分栏、键盘、窄窗详情及低频页面。可设置 `RIMGO_BROWSER_ARTIFACT_DIR` 保存截图；大列表测试不写游戏文件、不新增备份。完整工作台验收结果见 [WebUI 工作台改造与验收](09-webui-refresh.md)。
 
 ## 统一检查与分发
 
@@ -44,7 +43,8 @@ RIMGO_BROWSER_TEST=1 go test -count=1 -timeout=180s -run 'TestBrowser(Smoke|Work
 - `check-linux.sh`：检查 Shell 语法（有 ShellCheck 时附加静态检查）和可用 Node 下的 JavaScript 语法、Go 格式、`vet`、全量测试、竞态检测，以及 `scripts/targets.sh` 定义的 Linux amd64/arm64、Windows amd64、macOS amd64/arm64 五个纯 Go 构建目标。竞态检测需要开发机可用的 C 编译器，不是应用运行依赖。
 - `build.sh`：输出五个二进制、原样 `LICENSE`、`README.md`、`docs/*.md` 及 `SHA256SUMS`。可用 `RIMGO_DIST_DIR` 指向独立输出目录；不会清空旧目录，校验和只包含本次构建的文件。
 - `check-release.sh`：重新构建并验证校验和、文档逐字一致、清单条目数、目标平台/架构、无 cgo，以及本机目标实际输出的版本号；不启动服务或访问真实游戏配置。其他平台的版本输出仍需实机确认。
-- 这两个检查入口可供 CI 调用；仓库尚未配置远端或 CI 平台，本轮不擅自选用托管服务，也不创建版本标签或推送发布。
+
+这两个检查入口可供 CI 调用；仓库尚未配置远端或 CI 平台，本轮不擅自选用托管服务，也不创建版本标签或推送发布。
 
 ## 发布前实机清单（待执行）
 
