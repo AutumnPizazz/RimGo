@@ -52,9 +52,11 @@ try {
   await navigate('mods');
   assert.equal(await page.locator('#activeList').evaluate(el => el.scrollTop), scrollBefore);
   assert.match(await page.locator('#modDetail h2').textContent(), /150 中文模组/);
+  await page.evaluate(() => { window.__workspaceRow = document.querySelector('#activeList .mod-row[data-id="ui.catalog.150"]'); });
   await page.locator('#activeList [data-select="ui.catalog.150"]').focus();
   await page.keyboard.press('ArrowDown');
   assert.match(await page.locator('#modDetail h2').textContent(), /151 中文模组/);
+  assert.equal(await page.evaluate(() => document.querySelector('#activeList .mod-row[data-id="ui.catalog.150"]') === window.__workspaceRow), true, '选择详情不应重建列表');
   assert.equal(await page.locator('#modDetail').evaluate(el => el.scrollTop), 0);
   await page.locator('#detailTab-overview').focus();
   await page.keyboard.press('ArrowRight');
@@ -63,11 +65,13 @@ try {
   await page.keyboard.press('Home');
   assert.equal(await page.locator('#detailTab-overview').getAttribute('aria-selected'), 'true');
   await page.locator('#librarySearch').fill('599 中文');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
   assert.equal(await page.locator('#libraryList .mod-row').count(), 1);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'librarySearch');
   assert.match(await page.locator('#modDetail h2').textContent(), /151 中文模组/);
   await page.locator('#clearLibraryBtn').click();
   await page.locator('#librarySearch').fill('Broken');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1 && document.querySelectorAll('#libraryList [data-enable]:disabled').length === 1);
   assert.equal(await page.locator('#libraryList [data-enable]:disabled').count(), 1);
   await page.locator('#clearLibraryBtn').click();
   await page.locator('#listDivider').focus();
@@ -110,6 +114,7 @@ try {
   }
   await page.setViewportSize({width: 1366,height: 768});
   await page.locator('#modsSearch').fill('missing.example');
+  await page.waitForFunction(() => document.querySelector('#activeList .load-index')?.textContent === '005');
   assert.equal(await page.locator('#activeList .load-index').textContent(), '005');
   await page.locator('#activeList .mod-select').click();
   assert.match(await page.locator('#modDetail').textContent(), /会原样保留/);
@@ -124,9 +129,11 @@ try {
   assert.match(await page.locator('#modDetail h2').textContent(), /250 中文模组/);
   assert.deepEqual(await page.locator('.mod-list').evaluateAll(lists => lists.map(el => el.scrollTop)), scrolls);
   await page.locator('#diagRetryBtn').waitFor();
+  await page.evaluate(() => { window.__retryRow = document.querySelector('#activeList .mod-row[data-id="ui.catalog.150"]'); });
   await page.unroute('**/api/diagnostics', failDiagnosis);
   await page.locator('#diagRetryBtn').click();
   await page.locator('#diagRetryBtn').waitFor({state: 'detached'});
+  assert.equal(await page.evaluate(() => document.querySelector('#activeList .mod-row[data-id="ui.catalog.150"]') === window.__retryRow), true, '诊断刷新不应重建列表行');
   // 各低频页面在窄窗也不横向溢出，路径输入不触发写文件。
   await page.setViewportSize({width: 375,height: 740});
   for (const pageName of ['diagnostics','profiles','backups','settings']) { await navigate(pageName); await noOverflow(); await screenshot(`page-${pageName}`); }

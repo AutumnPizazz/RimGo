@@ -147,8 +147,12 @@ function updateShell() {
   $('#operationStatus').textContent = state.busy ? state.busyLabel + '…' : '';
   $('#operationStatus').classList.toggle('hidden', !state.busy);
   status.classList.toggle('is-dirty', state.dirty);
-  const added = state.active.filter(id => !state.savedActive.includes(id)).length;
-  const removed = state.savedActive.filter(id => !state.active.includes(id)).length;
+  const saved = new Set(state.savedActive);
+  const active = new Set(state.active);
+  let added = 0;
+  let removed = 0;
+  for (const id of state.active) if (!saved.has(id)) added++;
+  for (const id of state.savedActive) if (!active.has(id)) removed++;
   $('#draftSummary').textContent = state.dirty
     ? `新增 ${added} 项 · 停用 ${removed} 项 · 改动尚未写入游戏`
     : '启用与排序改动先存为草稿，保存时自动备份';
@@ -228,14 +232,8 @@ async function refreshDiagnostics() {
     state.diagnosticsLoading = false;
     updateBadge();
     if (state.page === 'mods') {
-      renderWorkspaceLists();
       updateIssuePanel();
-      if (state.detailTab === 'issues' && state.selected) {
-        $('#modDetail').innerHTML = renderDetailContent();
-        bindDetail();
-        guardAsyncActions($('#modDetail'));
-        bindTabKeys($('#modDetail'));
-      }
+      refreshWorkspaceAfterDiagnostics();
     } else if (state.page === 'diagnostics') render();
   } catch {
     if (seq !== diagSeq) return;
@@ -259,6 +257,7 @@ function normalizedRuleObj(raw) {
 // ---------- 页面渲染 ----------
 
 function render() {
+  cancelScheduledListRenders();
   updateShell();
   const view = $('#view');
   const focused = document.activeElement;
@@ -685,8 +684,31 @@ function bindSettingsPage() {
 function openDetail(id, path = '') {
   if (!state.selected || state.selected.id !== id || state.selected.path !== path) state.resetDetailScroll = true;
   state.selected = { id, path };
-  state.detailOpen = true;
-  render();
+  setDetailOpen(true);
+  syncSelectedRows();
+  refreshDetailPane();
+}
+
+// 只重绘详情面板，保留焦点与滚动；选择器与列表由调用方同步状态。
+function refreshDetailPane() {
+  const panel = $('#modDetail');
+  if (!panel || !state.selected) return;
+  const focused = document.activeElement;
+  const focusID = focused && panel.contains(focused) && focused.id;
+  const savedScroll = panel.scrollTop;
+  if (state.resetDetailScroll) {
+    state.scroll.detail = 0;
+    state.resetDetailScroll = false;
+  } else if (panel.getClientRects().length) {
+    state.scroll.detail = savedScroll;
+  }
+  panel.innerHTML = renderDetailContent();
+  bindDetail();
+  guardAsyncActions(panel);
+  bindTabKeys(panel);
+  panel.scrollTop = state.scroll.detail || 0;
+  const next = focusID && document.getElementById(focusID);
+  if (next && next !== document.activeElement) next.focus({preventScroll: true});
 }
 
 function renderDetailContent() {
@@ -781,11 +803,11 @@ function bindDetail() {
       const next = index + offset;
       if (index < 0 || next < 0 || next >= state.active.length) return;
       [state.active[index], state.active[next]] = [state.active[next], state.active[index]];
-      setDirty(true); render();
+      applyActiveOrderChange();
     };
   }
-  $('#closeDetail').onclick = () => { state.detailOpen = false; render(); $('#showDetailBtn').focus(); };
-  $$('[data-detail-tab]', panel).forEach(btn => { btn.onclick = () => { state.detailTab = btn.dataset.detailTab; render(); }; });
+  $('#closeDetail').onclick = () => { setDetailOpen(false); $('#showDetailBtn').focus(); };
+  $$('[data-detail-tab]', panel).forEach(btn => { btn.onclick = () => { state.detailTab = btn.dataset.detailTab; refreshDetailPane(); }; });
   $$('[data-copy]', panel).forEach(btn => { btn.onclick = async () => {
     try { await navigator.clipboard.writeText(btn.dataset.copy); toast('已复制', 'ok'); }
     catch { showError({ message: '无法复制，请手动选择文本复制' }); }
@@ -989,7 +1011,7 @@ async function init() {
   });
   document.addEventListener('keydown', event => {
     if (!$('#app')) return;
-    if (event.key === 'Escape' && !activeModal && !state.busy && state.page === 'mods' && state.detailOpen && window.matchMedia('(max-width: 1200px)').matches) { state.detailOpen = false; render(); $('#showDetailBtn').focus(); }
+    if (event.key === 'Escape' && !activeModal && !state.busy && state.page === 'mods' && state.detailOpen && window.matchMedia('(max-width: 1200px)').matches) { setDetailOpen(false); $('#showDetailBtn').focus(); }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       if (!activeModal && !state.busy && state.state) withBusy('保存到游戏', saveActive);

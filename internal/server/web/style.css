@@ -127,6 +127,7 @@ summary { cursor: pointer; font-weight: 600; }
 .mod-select .meta { font-size: 11px; font-weight: 400; margin-top: 2px; }
 .load-index { font: 11px ui-monospace, monospace; color: var(--muted); }
 .row-indicators { display: flex; align-items: flex-end; flex-direction: column; gap: 3px; flex: none; }
+.diag-tags { display: contents; }
 .source-label { font-size: 10px; color: var(--muted); }
 .detail-pane { display: none; padding: 16px; overflow: auto; overflow-wrap: anywhere; }
 .detail-open .detail-pane { display: block; margin-right: 14px; }

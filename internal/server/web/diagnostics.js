@@ -9,16 +9,25 @@ function diagnosticCounts() {
   return counts;
 }
 
-function matchesProblem(id) {
+function matchesProblem(id, ctx) {
   if (state.activeProblem === 'ALL') return true;
   if (state.activeProblem === 'missing') return !activeEntry(id);
-  return state.diagnostics.some(d => d.severity === state.activeProblem && (d.mods || []).some(item => normId(item) === normId(id)));
+  const key = normId(id);
+  if (ctx) {
+    const entry = ctx.diagByMod.get(key);
+    if (!entry) return false;
+    if (state.activeProblem === 'error') return entry.errors > 0;
+    if (state.activeProblem === 'warning') return entry.warnings > 0;
+  }
+  return state.diagnostics.some(d => d.severity === state.activeProblem && (d.mods || []).some(item => normId(item) === key));
 }
 
 function renderDiagnosticCards(items) {
+  const positions = new Map();
+  for (let i = 0; i < state.diagnostics.length; i++) positions.set(state.diagnostics[i], i);
   return items.map(d => {
     const id = (d.mods || [])[0] || '';
-    const index = state.diagnostics.indexOf(d);
+    const index = positions.has(d) ? positions.get(d) : -1;
     return `<article class="card diagnostic-card ${diagBackground(d)}">
       <div class="diagnostic-heading"><strong>${esc(d.message)}</strong>${id ? `<button class="small" data-jump="${esc(id)}">定位模组</button>` : ''}</div>
       <div class="diagnostic-mods">${(d.mods || []).map(mod => `<button class="link-button" data-jump="${esc(mod)}">${esc(activeDisplayName(mod))}</button>`).join('<span class="muted"> · </span>')}</div>
@@ -32,6 +41,7 @@ function renderDiagnosticCards(items) {
 function renderIssuePanel() {
   const counts = diagnosticCounts();
   const items = state.diagnostics.filter(d => state.issueSeverity === 'all' || d.severity === state.issueSeverity);
+  const cards = state.issuesOpen ? renderDiagnosticCards(items) : '';
   return `<div class="issue-bar">
     <button id="issueToggle" class="small" aria-expanded="${state.issuesOpen}" aria-controls="issueDrawer">${state.issuesOpen ? '收起问题' : '查看问题'}</button>
     <button id="issueErrors" class="small issue-error">错误 ${counts.error}</button>
@@ -42,7 +52,7 @@ function renderIssuePanel() {
   ${renderDiagnosticsWarning()}
   <section id="issueDrawer" class="issue-drawer" aria-label="当前草稿问题" ${state.issuesOpen ? '' : 'hidden'}>
     <div class="issue-filters"><label for="issueSeverity">显示级别</label><select id="issueSeverity">${[['all','全部'],['error','错误'],['warning','警告'],['info','提示']].map(([value,label]) => `<option value="${value}" ${state.issueSeverity === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
-    <div class="list">${renderDiagnosticCards(items)}</div>
+    <div class="list">${cards}</div>
   </section>`;
 }
 

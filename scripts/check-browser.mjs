@@ -108,6 +108,7 @@ try {
   const initialOrder = await activeIDs();
   // 两栏独立搜索；选中详情、启停和跨页返回不写入游戏。
   await page.locator('#librarySearch').fill('Catalog Author');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
   assert.equal(await page.locator('#libraryList .row').count(), 1);
   await page.locator('#libraryList [data-select="ui.catalog"]').click();
   assert.equal(await page.locator('#modDetail h2').textContent(), 'Catalog Mod');
@@ -155,6 +156,7 @@ try {
   }
   console.log('通过：双列表独立搜索、选中详情、追加启用与停用、规则编辑和跨页上下文保留。');
   await page.locator('#modsSearch').fill('test');
+  await page.waitForFunction(() => JSON.stringify([...document.querySelectorAll('#activeList .row')].map(row => row.dataset.id)) === JSON.stringify(['test.consumer', 'test.dep']));
   assert.equal(await page.evaluate(() => document.activeElement.id), 'modsSearch', '输入过滤条件后应保留搜索框焦点');
   assert.deepEqual(await activeIDs(), ['test.consumer', 'test.dep']);
   await page.locator('#sourceFilter').selectOption('LOCAL');
