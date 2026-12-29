@@ -71,6 +71,9 @@ type SaveRequest struct {
 	Process *ProcessDetector
 	// KeepBackups 覆盖配置中的备份保留份数（<=0 用默认 30）。
 	KeepBackups int
+	// ValidateActive 在进程、官方内容和配置解析检查后、备份前校验目标列表。
+	// 调用方可在此返回诊断错误；不得在回调中再次调用存储写入流程。
+	ValidateActive func() error
 }
 
 // SaveOutcome 是保存结果。
@@ -152,6 +155,12 @@ func SaveModsConfig(req SaveRequest) (*SaveOutcome, error) {
 		}
 		mc.Version = version
 		rendered = mc.RenderNew(req.Active, req.KnownExpansions)
+	}
+
+	if req.ValidateActive != nil {
+		if err := req.ValidateActive(); err != nil {
+			return out, err
+		}
 	}
 
 	// 4. 备份原文件

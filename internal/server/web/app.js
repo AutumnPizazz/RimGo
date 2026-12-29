@@ -239,6 +239,9 @@ function ruleIsEmpty(obj) {
 
 function render() {
   const view = $('#view');
+  const search = $('#modsSearch');
+  const searchSelection = search && document.activeElement === search
+    ? [search.selectionStart, search.selectionEnd] : null;
   switch (state.page) {
     case 'mods': view.innerHTML = renderModsPage(); bindModsPage(); break;
     case 'all': view.innerHTML = renderAllPage(); bindAllPage(); break;
@@ -246,6 +249,13 @@ function render() {
     case 'profiles': view.innerHTML = renderProfilesPage(); bindProfilesPage(); break;
     case 'backups': view.innerHTML = renderBackupsPage(); bindBackupsPage(); break;
     case 'settings': view.innerHTML = renderSettingsPage(); bindSettingsPage(); break;
+  }
+  if (searchSelection) {
+    const nextSearch = $('#modsSearch');
+    if (nextSearch) {
+      nextSearch.focus({ preventScroll: true });
+      nextSearch.setSelectionRange(...searchSelection);
+    }
   }
 }
 
@@ -340,6 +350,7 @@ function bindModsPage() {
     state.active = state.savedActive.slice();
     setDirty(false);
     render();
+    refreshDiagnostics();
   };
   $('#saveBtn').onclick = saveActive;
   const rescanBtn = $('#rescanModsBtn');

@@ -1,7 +1,7 @@
 // 由 TestBrowserSmoke 启动，仅操作 Go 测试创建的隔离夹具。
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const fixture = JSON.parse(process.env.RIMGO_BROWSER_FIXTURE || 'null');
@@ -30,6 +30,28 @@ try {
     await page.waitForFunction(() => !document.querySelector('#toast').classList.contains('hidden'));
   };
   const config = async () => JSON.parse(await readFile(join(fixture.dataDir, 'config.json'), 'utf8'));
+  const originalXML = await readFile(fixture.modsConfig, 'utf8');
+  const activeIDs = () => page.locator('#activeList .row').evaluateAll(rows => rows.map(row => row.dataset.id));
+  const fileActiveIDs = async () => {
+    const xml = await readFile(fixture.modsConfig, 'utf8');
+    return Array.from(xml.match(/<activeMods>([\s\S]*?)<\/activeMods>/)[1].matchAll(/<li>(.*?)<\/li>/g), match => match[1]);
+  };
+  const getJSON = async path => page.evaluate(async path => (await fetch(path)).json(), path);
+  const assertUnwritten = async () => {
+    assert.equal(await readFile(fixture.modsConfig, 'utf8'), originalXML);
+    assert.deepEqual((await getJSON('/api/backups')).backups, []);
+  };
+  const waitForToast = async text => page.waitForFunction(text => document.querySelector('#toast').textContent.includes(text), text);
+  const saveConfirmation = async (selector, reason, title) => {
+    const pending = page.waitForResponse(r => r.url().endsWith('/api/save') && r.request().method() === 'POST');
+    await page.locator(selector).click();
+    const response = await pending;
+    assert.equal(response.status(), 409);
+    assert.equal((await response.json()).reason, reason);
+    await page.locator('#confirmCancel').waitFor();
+    assert.equal(await page.locator('.modal h3').textContent(), title);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'confirmCancel');
+  };
   const scannedWorkshopIds = async () => page.evaluate(async () => {
     const response = await fetch('/api/mods');
     return (await response.json()).mods.filter(m => m.source === 'STEAM_WORKSHOP').map(m => m.packageId).sort();
@@ -69,8 +91,123 @@ try {
   await page.locator('#activeList').waitFor();
   await navigate('settings');
   assert.equal(await page.locator('#path_workshopDirs').inputValue(), '');
-  assert.deepEqual(pageErrors, []);
   console.log('通过：首次设置、工坊候选追加去重、多目录扫描、清空、重新探测及页面重载。');
+
+  await navigate('mods');
+  const initialOrder = await activeIDs();
+  await page.locator('#modsSearch').fill('test');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'modsSearch', '输入过滤条件后应保留搜索框焦点');
+  assert.deepEqual(await activeIDs(), ['test.consumer', 'test.dep']);
+  await page.locator('#sourceFilter').selectOption('LOCAL');
+  await page.locator('[data-id="test.consumer"].row').dragTo(page.locator('[data-id="test.dep"].row'));
+  await page.waitForFunction(() => document.querySelector('#activeList .row').dataset.id === 'test.dep');
+  assert.deepEqual(await activeIDs(), ['test.dep', 'test.consumer']);
+  await assertUnwritten();
+  // 撤销也应恢复原列表对应的诊断，避免保留已排序草稿的诊断结果。
+  await page.locator('#revertBtn').click();
+  await page.waitForFunction(() => document.querySelector('#activeList .row').dataset.id === 'test.consumer');
+  await page.waitForFunction(() => [...document.querySelectorAll('#activeList .tag.err')].some(el => el.textContent.includes('错误')));
+  await page.locator('#modsSearch').fill('');
+  await page.locator('#sourceFilter').selectOption('ALL');
+  assert.deepEqual(await activeIDs(), initialOrder);
+  await assertUnwritten();
+  console.log('通过：搜索焦点、来源过滤、过滤后拖拽、撤销及诊断恢复，草稿不写文件。');
+
+  await writeFile(fixture.processState, 'uncertain');
+  await saveConfirmation('#saveBtn', 'process_uncertain', '无法确认游戏是否在运行');
+  await page.keyboard.press('Escape');
+  await page.locator('#confirmCancel').waitFor({ state: 'detached' });
+  await assertUnwritten();
+  await saveConfirmation('#saveBtn', 'process_uncertain', '无法确认游戏是否在运行');
+  await saveConfirmation('#confirmOk', 'diagnostics_error', '存在诊断错误');
+  await page.locator('#confirmCancel').click();
+  await assertUnwritten();
+  await writeFile(fixture.processState, 'running');
+  await page.locator('#saveBtn').click();
+  await waitForToast('RimWorld 正在运行');
+  await assertUnwritten();
+  await writeFile(fixture.processState, 'stopped');
+  console.log('通过：逐项确认、默认取消焦点、Esc 取消、后续确认取消及游戏运行时拒绝写入。');
+
+  await page.locator('#applySortBtn').click();
+  await page.locator('#cancelSort').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'cancelSort');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await activeIDs(), initialOrder);
+  await page.locator('#applySortBtn').click();
+  await page.locator('#confirmSort').click();
+  const sortedOrder = ['brrainz.harmony', 'ludeon.rimworld', 'ludeon.rimworld.royalty', 'test.dep', 'test.consumer'];
+  await page.waitForFunction(ids => JSON.stringify([...document.querySelectorAll('#activeList .row')].map(row => row.dataset.id)) === JSON.stringify(ids), sortedOrder);
+  await assertUnwritten();
+  await clickAndWait('#saveBtn', '/api/save');
+  await waitForToast('已保存 ModsConfig.xml');
+  assert.deepEqual(await fileActiveIDs(), sortedOrder);
+  const savedXML = await readFile(fixture.modsConfig, 'utf8');
+  assert(savedXML.includes('<version>1.7.5000 rev1275</version>'));
+  assert(savedXML.includes('<knownExpansions>'));
+  const firstBackup = (await getJSON('/api/backups')).backups[0];
+  assert.equal(firstBackup.reason, 'before-save');
+  assert.equal(await readFile(join(fixture.dataDir, 'backups', firstBackup.name), 'utf8'), originalXML);
+  console.log('通过：排序预览取消及应用、保存排序结果、版本与 DLC 保留、写入前原样备份。');
+
+  await navigate('profiles');
+  page.once('dialog', dialog => dialog.accept('浏览器验收方案'));
+  await clickAndWait('#newProfileBtn', '/api/profiles');
+  await waitForToast('方案已保存');
+  const profile = (await getJSON('/api/profiles')).profiles[0];
+  await navigate('mods');
+  await page.locator('[data-action="disable"][data-id="test.dep"]').click();
+  await navigate('profiles');
+  await page.locator('[data-profile-apply]').click();
+  await page.locator('#activeList').waitFor();
+  assert.deepEqual(await activeIDs(), sortedOrder);
+  assert.equal(await readFile(fixture.modsConfig, 'utf8'), savedXML);
+  await page.locator('[data-action="disable"][data-id="test.dep"]').click();
+  await saveConfirmation('#saveBtn', 'diagnostics_error', '存在诊断错误');
+  await clickAndWait('#confirmOk', '/api/save');
+  await waitForToast('已保存 ModsConfig.xml');
+  assert(!(await fileActiveIDs()).includes('test.dep'));
+  await navigate('profiles');
+  await page.locator('[data-profile-write]').click();
+  await page.locator('#confirmCancel').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'confirmCancel');
+  await clickAndWait('#confirmOk', `/api/profiles/${profile.id}`);
+  await waitForToast('已按方案写入 ModsConfig.xml');
+  assert.deepEqual(await fileActiveIDs(), sortedOrder);
+  assert.equal((await getJSON('/api/backups')).backups[0].reason, 'before-restore');
+  assert.equal((await config()).lastProfile, profile.id);
+  await navigate('backups');
+  await page.locator(`[data-backup-restore="${firstBackup.name}"]`).click();
+  await page.locator('#confirmCancel').waitFor();
+  await clickAndWait('#confirmOk', `/api/backups/${firstBackup.name}/restore`);
+  await waitForToast('已恢复备份');
+  assert.equal(await readFile(fixture.modsConfig, 'utf8'), originalXML);
+  assert.equal((await getJSON('/api/backups')).backups[0].reason, 'before-restore');
+  console.log('通过：保存方案、载入草稿不写文件、诊断确认后保存、方案写入与 lastProfile、备份完整恢复。');
+
+  // 对剩余阻塞原因逐个取消，确认不会新增备份或改写输入文件。
+  await navigate('mods');
+  const backupsBeforeCancel = (await getJSON('/api/backups')).backups.map(backup => backup.name);
+  const heldCore = join(fixture.dataDir, 'held-core');
+  await rename(fixture.coreDir, heldCore);
+  await clickAndWait('#rescanModsBtn', '/api/scan');
+  await saveConfirmation('#saveBtn', 'official_missing', '官方内容识别不全');
+  await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+  assert.equal(await readFile(fixture.modsConfig, 'utf8'), originalXML);
+  await rename(heldCore, fixture.coreDir);
+  await rename(fixture.modsConfig, fixture.modsConfig + '.held');
+  await clickAndWait('#rescanModsBtn', '/api/scan');
+  await saveConfirmation('#saveBtn', 'config_missing', 'ModsConfig.xml 不存在');
+  await page.locator('#confirmCancel').click();
+  await assert.rejects(readFile(fixture.modsConfig), { code: 'ENOENT' });
+  await writeFile(fixture.modsConfig, '<ModsConfigData><broken>');
+  await clickAndWait('#rescanModsBtn', '/api/scan');
+  await saveConfirmation('#saveBtn', 'config_unparseable', 'ModsConfig.xml 无法解析');
+  await page.locator('#confirmCancel').click();
+  assert.equal(await readFile(fixture.modsConfig, 'utf8'), '<ModsConfigData><broken>');
+  assert.deepEqual((await getJSON('/api/backups')).backups.map(backup => backup.name), backupsBeforeCancel);
+  console.log('通过：官方内容缺失、配置缺失、配置无法解析的取消路径均不写文件、不新增备份。');
+  assert.deepEqual(pageErrors, []);
 } finally {
   await browser.close();
 }

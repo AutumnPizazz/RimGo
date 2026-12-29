@@ -542,21 +542,25 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// checkDiagnosticsForWriteLocked 检查待写入的启用列表是否存在错误级诊断。
-// 存在时写出 need_confirm（reason=diagnostics_error）并返回 true，调用方应直接返回。
-func (s *Server) checkDiagnosticsForWriteLocked(w http.ResponseWriter, active []string) bool {
-	errors := s.errorDiagnosticsLocked(active)
-	if len(errors) == 0 {
-		return false
+type diagnosticsConfirmError struct {
+	diagnostics []rimworld.Diagnostic
+}
+
+func (e *diagnosticsConfirmError) Error() string {
+	return fmt.Sprintf("当前列表存在 %d 个诊断错误", len(e.diagnostics))
+}
+
+// diagnosticsValidatorLocked 由存储层在预检查完成后、备份前调用，调用期间仍持有服务锁。
+func (s *Server) diagnosticsValidatorLocked(active []string, confirmed bool) func() error {
+	if confirmed {
+		return nil
 	}
-	writeJSON(w, http.StatusConflict, map[string]any{
-		"code":        "need_confirm",
-		"reason":      "diagnostics_error",
-		"message":     "需要确认后才能继续",
-		"detail":      fmt.Sprintf("当前列表存在 %d 个诊断错误", len(errors)),
-		"diagnostics": errors,
-	})
-	return true
+	return func() error {
+		if diags := s.errorDiagnosticsLocked(active); len(diags) > 0 {
+			return &diagnosticsConfirmError{diagnostics: diags}
+		}
+		return nil
+	}
 }
 
 type saveRequestPayload struct {
@@ -584,6 +588,7 @@ func (s *Server) saveReqLocked(p saveRequestPayload) store.SaveRequest {
 		ConfirmProcessUncertain: p.ConfirmProcessUncertain,
 		KeepBackups:             s.config.BackupsToKeep,
 		Process:                 s.Process,
+		ValidateActive:          s.diagnosticsValidatorLocked(p.Active, p.ConfirmDiagnosticsError),
 	}
 }
 
@@ -618,12 +623,6 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, newAPIError(http.StatusConflict, "paths_not_configured", "尚未确定用户数据目录，无法写入 ModsConfig.xml", "请先在设置页填写用户数据目录"))
 		return
 	}
-	// 写回前先过一遍诊断：有错误级发现时要求用户二次确认（软警告不拦截）。
-	if !p.ConfirmDiagnosticsError {
-		if blocked := s.checkDiagnosticsForWriteLocked(w, p.Active); blocked {
-			return
-		}
-	}
 	req := s.saveReqLocked(p)
 	out, err := store.SaveModsConfig(req)
 	if err != nil {
@@ -654,7 +653,13 @@ func (s *Server) writeSaveError(w http.ResponseWriter, err error, out *store.Sav
 
 // saveErrorResponse 把保存/恢复错误转成统一的 HTTP 状态码与响应体。
 func saveErrorResponse(err error, out *store.SaveOutcome) (int, map[string]any) {
+	var diagErr *diagnosticsConfirmError
 	switch {
+	case errors.As(err, &diagErr):
+		return http.StatusConflict, map[string]any{
+			"code": "need_confirm", "reason": "diagnostics_error", "message": "需要确认后才能继续",
+			"detail": diagErr.Error(), "diagnostics": diagErr.diagnostics,
+		}
 	case errors.Is(err, store.ErrGameRunning):
 		return http.StatusConflict, map[string]any{
 			"code": "game_running", "message": err.Error(),
@@ -873,17 +878,6 @@ func (s *Server) writeProfileToGame(p *store.Profile, req profileUpdateRequest) 
 			"code": "paths_not_configured", "message": "尚未确定用户数据目录，无法写入 ModsConfig.xml", "detail": "请先在设置页填写用户数据目录",
 		}
 	}
-	if !req.ConfirmDiagnosticsError {
-		if diags := s.errorDiagnosticsLocked(p.ActiveMods); len(diags) > 0 {
-			return http.StatusConflict, map[string]any{
-				"code":        "need_confirm",
-				"reason":      "diagnostics_error",
-				"message":     "需要确认后才能继续",
-				"detail":      fmt.Sprintf("当前列表存在 %d 个诊断错误", len(diags)),
-				"diagnostics": diags,
-			}
-		}
-	}
 	known := p.KnownExpansions
 	if len(known) == 0 {
 		known = officialExpansionIDs(s.scanResultModsLocked(), s.knownExpansions)
@@ -900,6 +894,7 @@ func (s *Server) writeProfileToGame(p *store.Profile, req profileUpdateRequest) 
 		ConfirmProcessUncertain: req.ConfirmProcessUncertain,
 		Process:                 s.Process,
 		KeepBackups:             s.config.BackupsToKeep,
+		ValidateActive:          s.diagnosticsValidatorLocked(p.ActiveMods, req.ConfirmDiagnosticsError),
 	}
 	out, err := store.SaveModsConfig(saveReq)
 	if err != nil {

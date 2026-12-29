@@ -872,6 +872,10 @@ func TestSaveRequiresConfirmForDiagnosticsErrors(t *testing.T) {
 	c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
 	// consumer 依赖 dep，但列表把 consumer 放在 dep 前 → 硬依赖违反（诊断错误）
 	active := []string{"brrainz.harmony", "ludeon.rimworld", "ludeon.rimworld.royalty", "test.consumer", "test.dep"}
+	original, err := os.ReadFile(store.ModsConfigPath(f.userData))
+	if err != nil {
+		t.Fatal(err)
+	}
 	resp, data, _ := c.do("POST", "/api/save", map[string]any{"activeMods": active}, nil)
 	if resp.StatusCode != 409 || data["reason"] != "diagnostics_error" {
 		t.Fatalf("diagnostics confirm: %d %v", resp.StatusCode, data)
@@ -881,9 +885,9 @@ func TestSaveRequiresConfirmForDiagnosticsErrors(t *testing.T) {
 		t.Errorf("diagnostics detail missing: %v", data)
 	}
 	// 未确认前文件未变
-	mc, _ := rimworld.ReadModsConfig(store.ModsConfigPath(f.userData))
-	if strings.Join(mc.ActiveMods, ",")[0] != 'b' || len(mc.ActiveMods) != 5 {
-		// 夹具原始顺序前 5 个是 harmony, core, royalty, consumer, dep（4 个？夹具是 5 个）
+	current, err := os.ReadFile(store.ModsConfigPath(f.userData))
+	if err != nil || string(current) != string(original) {
+		t.Fatalf("unconfirmed save changed file: %v", err)
 	}
 	// 确认后写入
 	resp, data, _ = c.do("POST", "/api/save", map[string]any{"activeMods": active, "confirmDiagnosticsError": true}, nil)
@@ -902,6 +906,63 @@ func TestSaveRequiresConfirmForDiagnosticsErrors(t *testing.T) {
 	resp, data, _ = c.do("POST", "/api/profiles/"+id, map[string]any{"action": "write"}, nil)
 	if resp.StatusCode != 409 || data["reason"] != "diagnostics_error" {
 		t.Fatalf("profile write diagnostics confirm: %d %v", resp.StatusCode, data)
+	}
+}
+
+func TestWriteConfirmationOrder(t *testing.T) {
+	for _, target := range []string{"save", "profile"} {
+		t.Run(target, func(t *testing.T) {
+			f := newFixture(t)
+			s := newTestServer(t, f)
+			s.Process = &store.ProcessDetector{ListProcesses: func() ([]store.ProcessInfo, error) { return nil, os.ErrPermission }}
+			// 同时制造进程不确定、官方内容缺失及诊断错误，验证阻塞顺序。
+			var mods []*rimworld.Mod
+			for _, m := range s.scanRes.Mods {
+				if m.PackageID != "ludeon.rimworld" {
+					mods = append(mods, m)
+				}
+			}
+			s.scanRes.Mods = mods
+			c := newClient(t, s)
+			path := "/api/save"
+			body := map[string]any{"activeMods": append([]string(nil), s.activeMods...)}
+			if target == "profile" {
+				c.do("POST", "/api/config/update", map[string]any{"firstRunDone": true}, nil)
+				resp, profile, raw := c.do("POST", "/api/profiles", map[string]any{"name": "多项确认", "activeMods": s.activeMods}, nil)
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("create profile: %d %s", resp.StatusCode, raw)
+				}
+				path = "/api/profiles/" + profile["id"].(string)
+				body = map[string]any{"action": "write"}
+			}
+			original, err := os.ReadFile(store.ModsConfigPath(f.userData))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range []struct{ reason, confirm string }{
+				{"process_uncertain", "confirmProcessUncertain"},
+				{"official_missing", "confirmOfficial"},
+				{"diagnostics_error", "confirmDiagnosticsError"},
+			} {
+				resp, result, _ := c.do("POST", path, body, nil)
+				if resp.StatusCode != http.StatusConflict || result["reason"] != step.reason {
+					t.Fatalf("want %s, got %d %v", step.reason, resp.StatusCode, result)
+				}
+				current, err := os.ReadFile(store.ModsConfigPath(f.userData))
+				if err != nil || string(current) != string(original) {
+					t.Fatalf("file changed before final confirmation: %v", err)
+				}
+				backups, err := store.ListBackups(s.app)
+				if err != nil || len(backups) != 0 {
+					t.Fatalf("backup created before final confirmation: %v, %v", backups, err)
+				}
+				body[step.confirm] = true
+			}
+			resp, result, _ := c.do("POST", path, body, nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("confirmed write: %d %v", resp.StatusCode, result)
+			}
+		})
 	}
 }
 

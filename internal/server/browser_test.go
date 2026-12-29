@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"rimgo/internal/store"
 )
 
 // TestBrowserSmoke 是显式启用的浏览器验收；普通 Go 测试不需要 Node 或 Playwright。
@@ -16,7 +18,20 @@ func TestBrowserSmoke(t *testing.T) {
 		t.Skip("设置 RIMGO_BROWSER_TEST=1 运行浏览器验收")
 	}
 	f := newFixture(t)
-	c := newClient(t, newTestServer(t, f))
+	processState := filepath.Join(f.root, "process-state")
+	writeFile(t, processState, "stopped")
+	s := newTestServer(t, f)
+	s.Process = &store.ProcessDetector{ListProcesses: func() ([]store.ProcessInfo, error) {
+		state, err := os.ReadFile(processState)
+		if err != nil || string(state) == "uncertain" {
+			return nil, os.ErrPermission
+		}
+		if string(state) == "running" {
+			return store.ListProcessNames("RimWorld")()
+		}
+		return nil, nil
+	}}
+	c := newClient(t, s)
 	customWorkshop := filepath.Join(f.root, "custom workshop")
 	writeFile(t, filepath.Join(customWorkshop, "200", "About", "About.xml"), `<ModMetaData><packageId>custom.workshop</packageId><name>Custom Workshop</name><supportedVersions><li>1.7</li></supportedVersions></ModMetaData>`)
 	fixtureJSON, err := json.Marshal(map[string]string{
@@ -25,6 +40,8 @@ func TestBrowserSmoke(t *testing.T) {
 		"customWorkshop": customWorkshop,
 		"modsConfig":     filepath.Join(f.userData, "Config", "ModsConfig.xml"),
 		"dataDir":        f.dataDir,
+		"processState":   processState,
+		"coreDir":        filepath.Join(f.gameDir, "Data", "Core"),
 	})
 	if err != nil {
 		t.Fatal(err)
