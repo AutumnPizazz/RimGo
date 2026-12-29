@@ -64,10 +64,16 @@ try {
   await page.locator('#confirmFirstRunBtn').waitFor({ state: 'detached' });
   assert.equal((await config()).firstRunDone, true);
   assert.notEqual((await config()).manualPaths?.workshopDirs, true);
-  assert.equal(await page.locator('#manualPaths').getAttribute('open'), null);
-  await page.locator('#manualPaths > summary').click();
 
-  // 单个候选也可追加，重复点击不产生重复项。
+  // 路径只展示一次；手动修改后可回退到当前自动探测值。
+  const detectedGameDir = await page.locator('#path_gameDir').inputValue();
+  await page.locator('#path_gameDir').fill('/tmp/rimgo-manual-game');
+  assert.match(await page.locator('[data-path-row="gameDir"]').textContent(), /手动设置/);
+  assert.equal(await page.locator('[data-reset-path="gameDir"]').isVisible(), true);
+  await page.locator('[data-reset-path="gameDir"]').click();
+  assert.equal(await page.locator('#path_gameDir').inputValue(), detectedGameDir);
+  assert.equal(await page.locator('[data-reset-path="gameDir"]').isVisible(), false);
+  assert.match(await page.locator('[data-path-row="gameDir"]').textContent(), /自动探测/);
   await page.locator('#path_workshopDirs').fill(` ${fixture.customWorkshop} \n\n`);
   await page.locator('#settingsTab-rules').click();
   assert.equal(await page.locator('#communityEnabled').isVisible(), true);
@@ -83,6 +89,7 @@ try {
   await clickAndWait('#savePathsBtn', '/api/config/update');
   await page.waitForFunction(() => document.querySelector('#toast').textContent === '路径已保存并重新扫描');
   assert.deepEqual((await config()).workshopDirs, [fixture.customWorkshop, fixture.workshopDir]);
+  assert.notEqual((await config()).manualPaths?.gameDir, true);
   assert.deepEqual(await scannedWorkshopIds(), ['custom.workshop', 'ws.mod']);
   await clickAndWait('#reprobeBtn', '/api/probe/refresh');
   await page.waitForFunction(() => document.querySelector('#toast').textContent === '已重新探测');

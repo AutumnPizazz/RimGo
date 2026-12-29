@@ -685,6 +685,78 @@ func TestManualPathsSurviveRestart(t *testing.T) {
 	}
 }
 
+func TestManualPathsCanRevertToAuto(t *testing.T) {
+	f := newFixture(t)
+	c := newClient(t, newTestServer(t, f))
+	customMods := filepath.Join(f.root, "custom-mods")
+	customWS := filepath.Join(f.root, "custom-workshop")
+	writeFile(t, filepath.Join(customMods, "CustomMod", "About", "About.xml"), `<ModMetaData><packageId>custom.mod</packageId><name>Custom</name></ModMetaData>`)
+	writeFile(t, filepath.Join(customWS, "100", "About", "About.xml"), `<ModMetaData><packageId>custom.ws</packageId><name>WS</name></ModMetaData>`)
+
+	resp, _, raw := c.do("POST", "/api/config/update", map[string]any{
+		"paths":        map[string]any{"localModsDir": customMods},
+		"workshopDirs": []string{customWS},
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("manual update: %d %s", resp.StatusCode, raw)
+	}
+	_, state, _ := c.do("GET", "/api/state", nil, nil)
+	paths := state["paths"].(map[string]any)
+	manual := paths["manual"].(map[string]any)
+	if paths["localModsDir"] != customMods || manual["localModsDir"] != true || manual["workshopDirs"] != true {
+		t.Fatalf("manual state wrong: %v", paths)
+	}
+	// 原始探测默认值不受手动覆盖影响，供回退自动探测使用。
+	probe := state["probe"].(map[string]any)
+	chosen := probe["chosen"].(map[string]any)
+	if chosen["localModsDir"] != filepath.Join(f.gameDir, "Mods") || chosen["gameDir"] != f.gameDir {
+		t.Fatalf("probe chosen mutated: %v", chosen)
+	}
+	if got := toStrings(chosen["workshopDirs"]); len(got) != 1 || got[0] != f.wsDir {
+		t.Fatalf("probe chosen workshop = %v", chosen["workshopDirs"])
+	}
+
+	// 回退自动探测：清除手动标记并恢复探测值，配置需持久化。
+	resp, _, raw = c.do("POST", "/api/config/update", map[string]any{
+		"paths": map[string]any{
+			"gameDir":      f.gameDir,
+			"localModsDir": filepath.Join(f.gameDir, "Mods"),
+			"userDataDir":  f.userData,
+		},
+		"workshopDirs": []string{f.wsDir},
+		"manual": map[string]any{
+			"gameDir": false, "localModsDir": false, "userDataDir": false, "workshopDirs": false,
+		},
+	}, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("revert update: %d %s", resp.StatusCode, raw)
+	}
+	checkAuto := func(client *testClient) {
+		t.Helper()
+		_, st, _ := client.do("GET", "/api/state", nil, nil)
+		p := st["paths"].(map[string]any)
+		m := p["manual"].(map[string]any)
+		if p["localModsDir"] != filepath.Join(f.gameDir, "Mods") {
+			t.Fatalf("localModsDir not reverted: %v", p)
+		}
+		if got := toStrings(p["workshopDirs"]); len(got) != 1 || got[0] != f.wsDir {
+			t.Fatalf("workshopDirs not reverted: %v", p)
+		}
+		for _, key := range []string{"gameDir", "localModsDir", "userDataDir", "workshopDirs"} {
+			if m[key] == true {
+				t.Fatalf("%s manual flag not cleared: %v", key, p)
+			}
+		}
+	}
+	checkAuto(c)
+	// 重启后仍保持自动模式，不能被磁盘中的旧手动值覆盖。
+	c2 := newClient(t, newTestServer(t, f))
+	checkAuto(c2)
+	// 自动模式下重新探测不应重新变成手动设置。
+	c2.do("POST", "/api/probe/refresh", map[string]any{}, nil)
+	checkAuto(c2)
+}
+
 func TestStateIncludesProbeCandidates(t *testing.T) {
 	f := newFixture(t)
 	s := newTestServer(t, f)

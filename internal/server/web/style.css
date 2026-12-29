@@ -215,18 +215,15 @@ summary { cursor: pointer; font-weight: 600; }
 .panel-heading h2 { margin: 0 0 4px; font-size: 16px; }
 .panel-heading .note { margin: 0; max-width: 760px; }
 .path-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
-.path-overview { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px 14px; margin: 0; padding: 14px 0 4px; font-size: 13px; border-top: 1px solid var(--border); }
-.path-overview dt { color: var(--muted); }
-.path-overview dd { margin: 0; min-width: 0; }
-.path-overview dd > div + div { margin-top: 4px; }
 .path-text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; word-break: break-word; }
-#manualPaths { border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; padding: 14px 0 0; margin-top: 14px; }
-#manualPaths > summary { font-weight: 500; font-size: 13px; color: var(--text); }
-.path-fields { display: grid; gap: 14px; margin-top: 14px; }
+.path-fields { display: grid; gap: 14px; margin: 0; padding-top: 14px; border-top: 1px solid var(--border); }
 .path-field { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 14px; align-items: start; }
 .path-label { padding-top: 8px; }
 .path-control { display: grid; gap: 6px; min-width: 0; }
 .path-control input, .path-control textarea { width: 100%; }
+.path-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.path-meta-row .path-source { flex: 1 1 200px; min-width: 0; }
+.path-revert { flex: none; padding: 2px 8px; font-size: 11px; }
 .path-control textarea { min-height: 38px; max-height: 160px; resize: vertical; overflow-y: auto; }
 .path-candidates { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
 .candidate-chip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: #f7f9fc; color: var(--text); text-decoration: none; font-size: 12px; line-height: 1.4; }
@@ -306,11 +303,10 @@ summary { cursor: pointer; font-weight: 600; }
   .panel-heading { gap: 10px; }
   .path-actions { margin-left: 0; width: 100%; }
   .path-actions button { flex: 1; white-space: normal; }
-  .path-overview { grid-template-columns: minmax(0, 1fr); gap: 4px; padding-top: 12px; }
-  .path-overview dt { margin-top: 8px; font-size: 12px; }
-  .path-overview dd { margin-bottom: 4px; }
   .path-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .path-label { padding-top: 0; }
+  .path-meta-row { gap: 6px; }
+  .path-meta-row .path-source { flex-basis: 100%; }
   .path-meta { flex-direction: column; gap: 4px; }
   .workspace-heading { min-width: 0; }
   .workspace-heading button, .density-control { flex: none; }

@@ -99,7 +99,7 @@ func (s *Server) scanResultModsLocked() []*rimworld.Mod {
 func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.probe = scan.Probe(s.env)
+	s.runProbeLocked()
 	// 重新探测不覆盖用户手动填写的路径，也不在这里持久化（首次启动确认时才写入配置）。
 	s.mergeProbeResultsLocked()
 	s.applyPathsToChosen()
@@ -107,46 +107,53 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.probeViewLocked())
 }
 
-// mergeProbeResultsLocked 把探测结果的命中来源写入配置，但手动修改过的路径保持优先。
+// mergeProbeResultsLocked 把原始探测结果写入自动路径，手动修改过的路径保持优先。
 func (s *Server) mergeProbeResultsLocked() {
 	if s.probe == nil {
 		return
 	}
 	cfg := s.config
+	detected := s.probeDetected
 	setSource := func(key, path, detail string) {
 		if path != "" && cfg.PathSources != nil {
 			cfg.PathSources[key] = detail
 		}
 	}
-	if !cfg.ManualPaths["gameDir"] && s.probe.Chosen.GameDir != "" {
-		cfg.Paths.GameDir = s.probe.Chosen.GameDir
+	if !cfg.ManualPaths["gameDir"] && detected.GameDir != "" {
+		cfg.Paths.GameDir = detected.GameDir
 		for _, g := range s.probe.GameDirs {
-			if g.Path == s.probe.Chosen.GameDir {
+			if g.Path == detected.GameDir {
 				setSource("gameDir", g.Path, g.Detail)
 				break
 			}
 		}
 	}
-	if !cfg.ManualPaths["localModsDir"] && s.probe.Chosen.LocalModsDir != "" {
-		cfg.Paths.LocalModsDir = s.probe.Chosen.LocalModsDir
+	if !cfg.ManualPaths["localModsDir"] && detected.LocalModsDir != "" {
+		cfg.Paths.LocalModsDir = detected.LocalModsDir
 		for _, lm := range s.probe.LocalModDirs {
-			if lm.Path == s.probe.Chosen.LocalModsDir {
+			if lm.Path == detected.LocalModsDir {
 				setSource("localModsDir", lm.Path, lm.Detail)
 			}
 		}
 	}
-	if !cfg.ManualPaths["userDataDir"] && s.probe.Chosen.UserDataDir != "" {
-		cfg.Paths.UserDataDir = s.probe.Chosen.UserDataDir
+	if !cfg.ManualPaths["userDataDir"] && detected.UserDataDir != "" {
+		cfg.Paths.UserDataDir = detected.UserDataDir
 		for _, ud := range s.probe.UserDataDirs {
-			if ud.Path == s.probe.Chosen.UserDataDir {
+			if ud.Path == detected.UserDataDir {
 				setSource("userDataDir", ud.Path, ud.Detail)
+				break
 			}
 		}
 	}
 	if !cfg.ManualPaths["workshopDirs"] {
-		cfg.WorkshopDirs = append([]string(nil), s.probe.Chosen.WorkshopDirs...)
-		if len(s.probe.WorkshopDirs) > 0 && cfg.PathSources != nil {
-			cfg.PathSources["workshopDirs"] = s.probe.WorkshopDirs[0].Detail
+		cfg.WorkshopDirs = append([]string(nil), detected.WorkshopDirs...)
+		if len(detected.WorkshopDirs) > 0 && cfg.PathSources != nil {
+			for _, ws := range s.probe.WorkshopDirs {
+				if ws.Path == detected.WorkshopDirs[0] {
+					cfg.PathSources["workshopDirs"] = ws.Detail
+					break
+				}
+			}
 		}
 	}
 }
@@ -204,12 +211,15 @@ func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	cfg := s.config
 	repair := false
+	pathsTouched := false
 	if req.Probe != nil && *req.Probe {
-		s.probe = scan.Probe(s.env)
+		s.runProbeLocked()
 		s.mergeProbeResultsLocked()
 		repair = true
+		pathsTouched = true
 	}
 	if req.Paths != nil {
+		pathsTouched = true
 		setPath := func(key string, dst *string, val string) {
 			if val == "" {
 				return
@@ -226,12 +236,27 @@ func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
 		setPath("userDataDir", &cfg.Paths.UserDataDir, req.Paths.UserDataDir)
 	}
 	if req.WorkshopDirs != nil {
+		pathsTouched = true
 		cfg.WorkshopDirs = cleanPathList(*req.WorkshopDirs)
 		cfg.ManualPaths["workshopDirs"] = true
 		repair = true
 	}
 	for k, val := range req.Manual {
-		cfg.ManualPaths[k] = val
+		pathsTouched = true
+		if val {
+			if !cfg.ManualPaths[k] {
+				cfg.ManualPaths[k] = true
+				repair = true
+			}
+		} else if cfg.ManualPaths[k] {
+			delete(cfg.ManualPaths, k)
+			repair = true
+		}
+	}
+	// 路径或手动标记变化后，先把自动字段恢复为原始探测值，再持久化配置并扫描。
+	if pathsTouched && s.probe != nil {
+		s.mergeProbeResultsLocked()
+		s.applyPathsToChosen()
 	}
 	if req.Language != nil && *req.Language != "" {
 		cfg.Language = *req.Language
@@ -256,7 +281,6 @@ func (s *Server) handleConfigUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if repair {
-		s.applyPathsToChosen()
 		s.scanAndLoad()
 	}
 	writeJSON(w, http.StatusOK, s.config)
@@ -1399,6 +1423,7 @@ func (s *Server) probeCandidatesLocked() map[string]any {
 		"localModDirs": convert(s.probe.LocalModDirs),
 		"workshopDirs": convert(s.probe.WorkshopDirs),
 		"userDataDirs": convert(s.probe.UserDataDirs),
+		"chosen":       s.probeDetected,
 		"notes":        s.probe.Notes,
 	}
 }

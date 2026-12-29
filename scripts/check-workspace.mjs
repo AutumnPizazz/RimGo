@@ -367,7 +367,7 @@ try {
   // 各低频页面在窄窗也不横向溢出，路径输入不触发写文件。
   await page.setViewportSize({width: 375,height: 740});
   for (const pageName of ['diagnostics','profiles','backups','settings']) { await navigate(pageName); await noOverflow(); await screenshot(`page-${pageName}`); }
-  await page.locator('#manualPaths > summary').click();
+  assert.equal(await page.locator('#path_gameDir').isVisible(), true);
   await noOverflow();
   assert.equal(await readFile(fixture.modsConfig, 'utf8'), originalXML);
   const backups = await page.evaluate(async () => (await (await fetch('/api/backups')).json()).backups);

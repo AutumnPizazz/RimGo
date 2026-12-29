@@ -44,8 +44,8 @@ const state = {
   profileDetail: null,
   settingsTab: 'paths',
   pathDraft: null,
+  pathManualDraft: null,
   pathFormDirty: false,
-  pathEditing: false,
   backups: [],
   userRules: {},
   community: {},
@@ -485,12 +485,27 @@ function bindBackupsPage() {
   });
 }
 
+function detectedPathValues() {
+  const chosen = (state.state && state.state.probe && state.state.probe.chosen) || {};
+  return {
+    gameDir: chosen.gameDir || '',
+    localModsDir: chosen.localModsDir || '',
+    userDataDir: chosen.userDataDir || '',
+    workshopDirs: Array.isArray(chosen.workshopDirs) ? chosen.workshopDirs : [],
+  };
+}
+
+function currentManualFlags() {
+  return Object.assign({}, (state.state && state.state.paths && state.state.paths.manual) || {}, state.pathManualDraft || {});
+}
+
 function renderSettingsPage() {
   const st = state.state;
   const p = Object.assign({}, st.paths || {}, state.pathDraft || {});
   const src = p.sources || {};
-  const manual = p.manual || {};
+  const manual = currentManualFlags();
   const probe = st.probe || {};
+  const detected = detectedPathValues();
   const candidatesFor = (list, inputId, append, currentValues) => {
     if (!list || !list.length) return '';
     const used = new Set((Array.isArray(currentValues) ? currentValues : [currentValues]).map(v => String(v || '').trim()).filter(Boolean));
@@ -501,22 +516,38 @@ function renderSettingsPage() {
     }).join('');
     return `<div class="path-candidates" aria-label="探测候选"${anyVisible ? '' : ' hidden'}>${items}</div>`;
   };
+  const hasDetected = key => key === 'workshopDirs' ? detected.workshopDirs.length > 0 : !!detected[key];
+  const rowState = key => {
+    if (manual[key]) return {label: '手动设置', cls: ''};
+    if (key === 'workshopDirs') {
+      const paths = (p.workshopDirs || []).filter(Boolean);
+      return paths.length ? {label: '自动探测', cls: ''} : {label: '未配置', cls: 'warn'};
+    }
+    return st.paths[key] ? {label: '自动探测', cls: ''} : {label: '未找到', cls: 'warn'};
+  };
+  const metaRow = (key, sourceDetail) => {
+    const isManual = !!manual[key];
+    const hasAuto = hasDetected(key);
+    const rs = rowState(key);
+    const detail = sourceDetail || (isManual ? '手动填写' : '未探测');
+    return `<div class="path-meta-row">
+      <span class="tag ${rs.cls}" data-path-state>${rs.label}</span>
+      <span class="path-source note" data-path-source>来源：${esc(detail)}${isManual ? '（手动填写，优先于探测）' : ''}</span>
+      <button type="button" class="small path-revert" data-reset-path="${key}" ${isManual ? '' : 'hidden'} ${hasAuto ? '' : 'disabled'} title="${hasAuto ? '恢复为自动探测到的路径' : '当前没有可回退的自动探测路径'}">回退自动探测</button>
+    </div>`;
+  };
   const fld = (key, label, candidates) => `
-    <div class="path-field">
+    <div class="path-field" data-path-row="${key}">
       <label class="label path-label" for="path_${key}">${label}</label>
       <div class="path-control">
         <input type="text" id="path_${key}" spellcheck="false" autocomplete="off" value="${esc(p[key] || '')}">
-        <div class="path-source note">来源：${esc(src[key] || '未探测')}${manual[key] ? '（手动填写，优先于探测）' : ''}</div>
+        ${metaRow(key, src[key])}
         ${candidatesFor(candidates, 'path_' + key, false, p[key] || '')}
       </div>
     </div>`;
   const c = state.community || {};
   const priority = (st.ruleSourcePriority || ['user','native','community']).join(' > ');
   const firstRun = !st.firstRunDone;
-  const workshopPaths = st.paths.workshopDirs || [];
-  const overview = [['gameDir','游戏目录'],['localModsDir','本地模组'],['userDataDir','用户数据']].map(([key, label]) =>
-    `<dt>${label}</dt><dd><span class="tag ${st.paths[key] ? '' : 'warn'}">${st.paths[key] ? manual[key] ? '手动设置' : '已探测' : '未找到'}</span> <code class="path-text">${esc(st.paths[key] || '请展开下方手动修正')}</code></dd>`
-  ).join('');
   return `
     <div class="settings-shell">
     <div class="page-heading"><span class="eyebrow">${firstRun ? 'WELCOME TO RIMGO' : 'SETTINGS'}</span><h1>${firstRun ? '确认游戏路径' : '设置'}</h1><p class="muted">${firstRun ? '已自动寻找游戏和模组目录。确认后开始管理，不会在此步骤写入游戏配置。' : '路径以自动探测为主，只有结果不正确时才需要手动修正。'}</p></div>
@@ -526,8 +557,8 @@ function renderSettingsPage() {
     <div class="panel path-panel">
       <div class="panel-heading">
         <div>
-          <h2>路径探测结果</h2>
-          <p class="note">自动探测为主，手动设置优先于探测并在重新探测后保留；这里不会改写 ModsConfig.xml。</p>
+          <h2>路径设置</h2>
+          <p class="note">路径以自动探测为准，手动修改只覆盖对应项；这里不会改写 ModsConfig.xml。</p>
         </div>
         <div class="path-actions">
           ${firstRun ? '<button id="confirmFirstRunBtn" class="primary">确认路径设置并完成首次设置</button>' : ''}
@@ -535,23 +566,20 @@ function renderSettingsPage() {
           <button id="reprobeBtn">重新探测</button>
         </div>
       </div>
-      <dl class="path-overview">${overview}<dt>工坊目录</dt><dd>${workshopPaths.length ? workshopPaths.map(path => `<div><code class="path-text">${esc(path)}</code></div>`).join('') : '<span class="note">未配置工坊目录（可选）</span>'}</dd></dl>
-      <details id="manualPaths" ${state.pathEditing || !p.gameDir || !p.userDataDir ? 'open' : ''}><summary>手动修正路径与探测候选</summary>
       <div class="path-fields">
         ${fld('gameDir', '游戏目录', probe.gameDirs)}
         ${fld('localModsDir', '本地模组目录', probe.localModDirs)}
         ${fld('userDataDir', '用户数据目录', probe.userDataDirs)}
-        <div class="path-field">
+        <div class="path-field" data-path-row="workshopDirs">
           <label class="label path-label" for="path_workshopDirs">工坊目录</label>
           <div class="path-control">
             <textarea id="path_workshopDirs" rows="1" spellcheck="false" placeholder="每行一个工坊目录">${esc((p.workshopDirs || []).join('\n'))}</textarea>
-            <div class="path-source note">来源：${esc(src.workshopDirs || '未探测')}${manual.workshopDirs ? '（手动填写，优先于探测）' : ''}</div>
+            ${metaRow('workshopDirs', src.workshopDirs)}
             <div class="note">每行一个目录；清空后保存可停止扫描工坊目录。点击候选可追加。</div>
             ${candidatesFor(probe.workshopDirs, 'path_workshopDirs', true, p.workshopDirs || [])}
           </div>
         </div>
       </div>
-      </details>
       <div class="path-meta note">
         <span>游戏版本：${esc(p.gameVersion || '未知')}</span>
         <span>应用数据目录：<code class="path-text">${esc(st.dataDir || '')}</code></span>
@@ -626,55 +654,132 @@ function bindSettingsPage() {
     el.style.height = 'auto';
     el.style.height = Math.min(Math.max(el.scrollHeight, 38), 160) + 'px';
   };
-  const manualPaths = $('#manualPaths');
-  if (manualPaths) manualPaths.ontoggle = event => {
-    state.pathEditing = event.target.open;
-    if (event.target.open) autosizeWorkshop();
+  const readPathDraft = () => ({
+    gameDir: $('#path_gameDir').value,
+    localModsDir: $('#path_localModsDir').value,
+    userDataDir: $('#path_userDataDir').value,
+    workshopDirs: $('#path_workshopDirs').value.split(/\r?\n/),
+  });
+  const syncPathRows = () => {
+    const flags = currentManualFlags();
+    const detected = detectedPathValues();
+    const sources = (state.state && state.state.paths && state.state.paths.sources) || {};
+    for (const key of ['gameDir', 'localModsDir', 'userDataDir', 'workshopDirs']) {
+      const row = document.querySelector(`[data-path-row="${key}"]`);
+      if (!row) continue;
+      const input = row.querySelector('input, textarea');
+      const isManual = !!flags[key];
+      const autoAvailable = key === 'workshopDirs' ? detected.workshopDirs.length > 0 : !!detected[key];
+      let label = '自动探测';
+      let tagClass = '';
+      if (isManual) {
+        label = '手动设置';
+      } else if (key === 'workshopDirs') {
+        const hasValue = input && input.value.split(/\r?\n/).some(line => line.trim());
+        if (!hasValue) { label = '未配置'; tagClass = 'warn'; }
+      } else if (!input || !input.value.trim()) {
+        label = '未找到';
+        tagClass = 'warn';
+      }
+      const tag = row.querySelector('[data-path-state]');
+      if (tag) {
+        if (tag.textContent !== label) tag.textContent = label;
+        tag.className = `tag${tagClass ? ' ' + tagClass : ''}`;
+      }
+      const source = row.querySelector('[data-path-source]');
+      if (source) {
+        const detail = sources[key] || (isManual ? '手动填写' : '未探测');
+        const text = `来源：${detail}${isManual ? '（手动填写，优先于探测）' : ''}`;
+        if (source.textContent !== text) source.textContent = text;
+      }
+      const btn = row.querySelector('[data-reset-path]');
+      if (btn) {
+        btn.hidden = !isManual;
+        btn.disabled = !autoAvailable;
+        btn.title = autoAvailable ? '恢复为自动探测到的路径' : '当前没有可回退的自动探测路径';
+      }
+    }
   };
-  const capturePaths = () => {
-    state.pathDraft = {
-      gameDir: $('#path_gameDir').value,
-      localModsDir: $('#path_localModsDir').value,
-      userDataDir: $('#path_userDataDir').value,
-      workshopDirs: $('#path_workshopDirs').value.split(/\r?\n/),
-    };
-    state.pathFormDirty = true;
-    $('#pathDraftNotice').classList.remove('hidden');
+  const syncPathState = () => {
     syncCandidates();
     autosizeWorkshop();
+    syncPathRows();
+  };
+  const capturePaths = key => {
+    state.pathDraft = readPathDraft();
+    if (key) {
+      const flags = currentManualFlags();
+      flags[key] = true;
+      state.pathManualDraft = flags;
+    }
+    state.pathFormDirty = true;
+    $('#pathDraftNotice').classList.remove('hidden');
+    syncPathState();
   };
   $$('[data-settings-tab]').forEach(btn => { btn.onclick = () => {
     state.settingsTab = btn.dataset.settingsTab;
     render();
   }; });
-  $$('input[id^="path_"], textarea[id^="path_"]').forEach(input => { input.oninput = capturePaths; });
+  const fieldIds = {gameDir: 'path_gameDir', localModsDir: 'path_localModsDir', userDataDir: 'path_userDataDir', workshopDirs: 'path_workshopDirs'};
+  for (const [key, id] of Object.entries(fieldIds)) {
+    const input = document.getElementById(id);
+    if (input) input.oninput = () => capturePaths(key);
+  }
   $$('[data-fill]').forEach(a => {
     a.onclick = (e) => {
       e.preventDefault();
       const input = document.getElementById(a.dataset.fill);
       if (input) {
+        const key = a.dataset.fill === 'path_workshopDirs' ? 'workshopDirs' : a.dataset.fill.replace(/^path_/, '');
         input.value = a.dataset.append
           ? Array.from(new Set([...input.value.split(/\r?\n/).map(p => p.trim()).filter(Boolean), a.dataset.val])).join('\n')
           : a.dataset.val;
-        capturePaths();
+        capturePaths(key);
         input.focus();
       }
     };
   });
-  syncCandidates();
-  autosizeWorkshop();
+  $$('[data-reset-path]').forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.resetPath;
+      const detected = detectedPathValues();
+      if (key === 'workshopDirs') {
+        if (!detected.workshopDirs.length) return;
+        $('#path_workshopDirs').value = detected.workshopDirs.join('\n');
+      } else {
+        if (!detected[key]) return;
+        const input = document.getElementById(`path_${key}`);
+        if (!input) return;
+        input.value = detected[key];
+      }
+      const flags = currentManualFlags();
+      flags[key] = false;
+      state.pathManualDraft = flags;
+      state.pathDraft = readPathDraft();
+      state.pathFormDirty = true;
+      $('#pathDraftNotice').classList.remove('hidden');
+      syncPathState();
+      const input = key === 'workshopDirs' ? $('#path_workshopDirs') : document.getElementById(`path_${key}`);
+      if (input) input.focus();
+    };
+  });
+  syncPathState();
   const pathSettings = () => {
-    const req = {
+    const flags = currentManualFlags();
+    return {
       paths: {
         gameDir: $('#path_gameDir').value.trim(),
         localModsDir: $('#path_localModsDir').value.trim(),
         userDataDir: $('#path_userDataDir').value.trim(),
       },
+      workshopDirs: Array.from(new Set($('#path_workshopDirs').value.split(/\r?\n/).map(p => p.trim()).filter(Boolean))),
+      manual: {
+        gameDir: !!flags.gameDir,
+        localModsDir: !!flags.localModsDir,
+        userDataDir: !!flags.userDataDir,
+        workshopDirs: !!flags.workshopDirs,
+      },
     };
-    const workshopDirs = Array.from(new Set($('#path_workshopDirs').value.split(/\r?\n/).map(p => p.trim()).filter(Boolean)));
-    // 未改动探测结果时保留自动探测模式。
-    if (JSON.stringify(workshopDirs) !== JSON.stringify(state.state.paths.workshopDirs || [])) req.workshopDirs = workshopDirs;
-    return req;
   };
   const confirmBtn = $('#confirmFirstRunBtn');
   if (confirmBtn) confirmBtn.onclick = async () => {
@@ -682,6 +787,7 @@ function bindSettingsPage() {
       await api('/api/config/update', { method: 'POST', body: Object.assign(pathSettings(), { firstRunDone: true }) });
       state.pathFormDirty = false;
       state.pathDraft = null;
+      state.pathManualDraft = null;
       await loadAll(); render(); toast('首次设置已完成', 'ok');
     } catch (e) { showError(e); }
   };
@@ -700,6 +806,7 @@ function bindSettingsPage() {
       setDirty(false);
       state.pathFormDirty = false;
       state.pathDraft = null;
+      state.pathManualDraft = null;
       await loadAll(); render(); toast('路径已保存并重新扫描', 'ok');
     } catch (e) { showError(e); }
   };
@@ -709,7 +816,7 @@ function bindSettingsPage() {
     try {
       await api('/api/probe/refresh', { method: 'POST', body: {} });
       setDirty(false);
-      state.pathDraft = null; state.pathFormDirty = false;
+      state.pathDraft = null; state.pathManualDraft = null; state.pathFormDirty = false;
       await loadAll(); render(); toast('已重新探测', 'ok');
     } catch (e) { showError(e); }
   };

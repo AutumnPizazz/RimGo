@@ -24,7 +24,9 @@ type Server struct {
 	config   *store.Config
 	cfgFound bool
 	probe    *scan.ProbeResult
-	scanRes  *scan.ScanResult
+	// probeDetected 保存当前探测的原始默认路径，不受手动覆盖影响，用于回退自动探测。
+	probeDetected scan.ChosenPaths
+	scanRes       *scan.ScanResult
 	// activeMods 是最近一次从 ModsConfig.xml 读取到的启用列表。
 	activeMods []string
 	// modsConfigErr 记录读取 ModsConfig.xml 的错误（缺失时为 nil 且 configMissing=true）。
@@ -97,10 +99,17 @@ func New(opts Options) (*Server, error) {
 
 // refreshLocked 重新探测路径并扫描模组、读取 ModsConfig.xml。调用方需持有写锁或独占。
 func (s *Server) refreshLocked() {
-	s.probe = scan.Probe(s.env)
+	s.runProbeLocked()
 	s.mergeProbeResultsLocked()
 	s.applyPathsToChosen()
 	s.scanAndLoad()
+}
+
+// runProbeLocked 执行探测并保存原始默认路径，随后再由 applyPathsToChosen 叠加手动覆盖。
+func (s *Server) runProbeLocked() {
+	s.probe = scan.Probe(s.env)
+	s.probeDetected = s.probe.Chosen
+	s.probeDetected.WorkshopDirs = append([]string(nil), s.probe.Chosen.WorkshopDirs...)
 }
 
 func (s *Server) applyPathsToChosen() {
@@ -108,30 +117,34 @@ func (s *Server) applyPathsToChosen() {
 	if s.probe == nil {
 		return
 	}
-	// 手动修改过的路径优先于探测结果。
+	effective := s.probeDetected
+	effective.WorkshopDirs = append([]string(nil), s.probeDetected.WorkshopDirs...)
+	// 手动修改过的路径优先于原始探测结果。
 	if cfg.ManualPaths["gameDir"] && cfg.Paths.GameDir != "" {
-		s.probe.Chosen.GameDir = cfg.Paths.GameDir
+		effective.GameDir = cfg.Paths.GameDir
 		if v, ok := readVersionFile(cfg.Paths.GameDir); ok {
-			s.probe.Chosen.GameVersion = v
+			effective.GameVersion = v
 		}
-	} else if s.probe.Chosen.GameDir != "" && !cfg.ManualPaths["gameDir"] {
-		cfg.Paths.GameDir = s.probe.Chosen.GameDir
+	} else if s.probeDetected.GameDir != "" && !cfg.ManualPaths["gameDir"] {
+		cfg.Paths.GameDir = s.probeDetected.GameDir
 	}
 	if cfg.ManualPaths["localModsDir"] && cfg.Paths.LocalModsDir != "" {
-		s.probe.Chosen.LocalModsDir = cfg.Paths.LocalModsDir
-	} else if s.probe.Chosen.LocalModsDir != "" && !cfg.ManualPaths["localModsDir"] {
-		cfg.Paths.LocalModsDir = s.probe.Chosen.LocalModsDir
+		effective.LocalModsDir = cfg.Paths.LocalModsDir
+	} else if s.probeDetected.LocalModsDir != "" && !cfg.ManualPaths["localModsDir"] {
+		cfg.Paths.LocalModsDir = s.probeDetected.LocalModsDir
 	}
 	if cfg.ManualPaths["userDataDir"] && cfg.Paths.UserDataDir != "" {
-		s.probe.Chosen.UserDataDir = cfg.Paths.UserDataDir
-	} else if s.probe.Chosen.UserDataDir != "" && !cfg.ManualPaths["userDataDir"] {
-		cfg.Paths.UserDataDir = s.probe.Chosen.UserDataDir
+		effective.UserDataDir = cfg.Paths.UserDataDir
+	} else if s.probeDetected.UserDataDir != "" && !cfg.ManualPaths["userDataDir"] {
+		cfg.Paths.UserDataDir = s.probeDetected.UserDataDir
 	}
 	if cfg.ManualPaths["workshopDirs"] {
-		s.probe.Chosen.WorkshopDirs = append([]string(nil), cfg.WorkshopDirs...)
-	} else if !cfg.ManualPaths["workshopDirs"] {
-		cfg.WorkshopDirs = append([]string(nil), s.probe.Chosen.WorkshopDirs...)
+		effective.WorkshopDirs = append([]string(nil), cfg.WorkshopDirs...)
+	} else {
+		cfg.WorkshopDirs = append([]string(nil), s.probeDetected.WorkshopDirs...)
+		effective.WorkshopDirs = append([]string(nil), s.probeDetected.WorkshopDirs...)
 	}
+	s.probe.Chosen = effective
 }
 
 func readVersionFile(gameDir string) (string, bool) {
