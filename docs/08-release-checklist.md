@@ -1,37 +1,25 @@
-# M4 阶段目标与发布验收
+# 发布验收与实机清单
 
-每阶段完成对应代码和文档、通过验收后单独提交，再继续下一阶段。Windows/macOS 实机结论需在对应平台实际执行后填写。
-
-| 阶段 | 目标 | 验收标准 | 状态 |
-| --- | --- | --- | --- |
-| 1 | Windows 文件替换失败处理 | Linux 夹具覆盖新建、覆盖、目标占用、替换失败、回滚失败；原文件可找回，错误描述准确，新临时文件清理 | 已通过 |
-| 2 | 设置页工坊目录修正 | 可编辑多个工坊目录、使用探测候选、保存后重新扫描；清空与重启后保持手动设置 | 已通过 |
-| 3 | 浏览器核心流程 | 隔离夹具中验收首次设置、过滤与拖拽、排序预览、保存确认及取消、方案写入、备份恢复；修复发现的问题 | 已通过 |
-| 4 | 构建与发布检查 | 统一检查包含竞态检测及五个构建目标；验证版本号、分发文件和校验和；明确实机人工检查项 | 已通过（自动项） |
+M4 的自动验收已完成。这里保留发布前必须在实机执行的事项、验收边界和统一检查方式；Windows/macOS 结论需在对应平台实际执行后填写，不能只用交叉编译结果勾选。
 
 ## 验收边界
 
 - 自动测试与浏览器验收使用临时目录，不写入玩家实际的 `ModsConfig.xml`。
 - 交叉编译只能证明目标平台可构建；Windows 文件锁、注册表、浏览器启动和 macOS 权限、进程检测需实机确认。
 - Windows 文件替换失败且回滚失败时保留的旧文件是恢复依据，不作为普通临时文件删除。
-
-## 已执行的验收
-
-阶段 1–3 的自动验收已通过：`go test -race -count=1 ./internal/store`、`go test ./...`、`go vet ./...`、Windows amd64 交叉编译及 `git diff --check`，六个 Windows 写入夹具通过；服务层竞态测试覆盖多个和空工坊目录在保存、重新探测、重启后的扫描结果；Chromium 对核心流程的验收见 `09-webui-refresh.md`。途中修复搜索失焦、撤销后诊断过期和普通保存/方案写入的诊断确认顺序，Go 接口测试覆盖多项阻塞时的确认顺序及确认完成前不生成备份。
-
-阶段 4 自动项通过：启用 Chromium 的 `scripts/check-linux.sh` 和从仓库外调用的 `scripts/check-release.sh v0.1.0-check` 验证五个二进制、配套文档校验和、文档原样复制、目标元数据与 Linux amd64 版本输出；无效版本号被拒绝，旧输出文件不删除也不进入本次校验和。Windows/macOS 实机项仍待执行。
+- 普通 `go test ./...` 不依赖真实模组目录、Node 或浏览器；浏览器验收使用隔离夹具，页面只允许访问测试服务。
 
 ## 可选浏览器验收
 
-普通 `go test ./...` 不需要 Node 或浏览器；显式运行浏览器验收时需要 Node.js、Playwright 和其 Chromium。Playwright 只作为开发验收工具，不参与应用构建或运行。
+浏览器验收需要 Node.js、Playwright 和 Chromium；Playwright 只作为开发验收工具，不参与应用构建或运行。
 
 ```bash
 RIMGO_BROWSER_TEST=1 go test -count=1 -timeout=180s -run 'TestBrowser(Smoke|Workspace)$' -v ./internal/server
 ```
 
-`scripts/check-browser.mjs` 和 `scripts/check-workspace.mjs` 默认通过 Node 模块解析寻找 `playwright`；已有独立安装时，可通过 `RIMGO_PLAYWRIGHT_MODULE` 指向包目录，通过 `RIMGO_BROWSER_EXECUTABLE` 指定 Chromium 可执行文件。Go 测试创建临时游戏与应用数据目录，启动真实 HTTP 服务并注入确定的进程检测结果，结束时自动清理夹具；浏览器页面只允许访问该测试服务。
+`scripts/check-browser.mjs` 和 `scripts/check-workspace.mjs` 默认通过 Node 模块解析寻找 `playwright`；已有独立安装时，可通过 `RIMGO_PLAYWRIGHT_MODULE` 指向包目录，通过 `RIMGO_BROWSER_EXECUTABLE` 指定 Chromium 可执行文件。Go 测试创建临时游戏与应用数据目录，启动真实 HTTP 服务并注入确定的进程检测结果，结束时自动清理夹具。
 
-`TestBrowserSmoke` 验证核心操作与安全写入，`TestBrowserWorkspace` 使用 600 项长名称模组及缺失、重复、损坏条目验证布局和大列表交互，覆盖桌面到窄窗的六种尺寸并检查无横向溢出、列表可操作高度、密度、分栏、键盘、窄窗详情及低频页面。可设置 `RIMGO_BROWSER_ARTIFACT_DIR` 保存截图；大列表测试不写游戏文件、不新增备份。完整工作台验收结果见 [WebUI 工作台改造与验收](09-webui-refresh.md)。
+`TestBrowserSmoke` 验证核心操作与安全写入，`TestBrowserWorkspace` 使用 600 项长名称模组及缺失、重复、损坏条目验证布局和大列表交互，覆盖桌面到窄窗的六种尺寸并检查无横向溢出、列表可操作高度、密度、分栏、键盘、窄窗详情及低频页面。可设置 `RIMGO_BROWSER_ARTIFACT_DIR` 保存截图；大列表测试不写游戏文件、不新增备份。
 
 ## 统一检查与分发
 

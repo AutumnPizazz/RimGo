@@ -4,7 +4,7 @@
 
 项目名 RimGo，仓库名 `rimgo`，可执行文件 `rimgo`，应用数据目录 `rimgo`。
 
-RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前已完成 M1–M3 的核心实现（领域层、扫描、排序、存储、HTTP 服务与内嵌 WebUI），M4 跨平台打磨进行中。设计文档在 `docs/`，先读 `docs/01-overview.md`、`docs/02-architecture.md`；阶段目标与发布验收见 `docs/08-release-checklist.md`。
+RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前已完成 M1–M3 的核心实现（领域层、扫描、排序、存储、HTTP 服务与内嵌 WebUI），M4 跨平台打磨进行中。设计文档在 `docs/`，先读 `docs/01-overview.md`、`docs/02-architecture.md`；发布验收与实机清单见 `docs/08-release-checklist.md`。
 
 ## 约定
 
@@ -19,5 +19,5 @@ RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系
 - 跨平台逻辑要能在 Linux 上用注入平台名和临时目录夹具测试，不依赖 Windows 实机。
 - 未决定的事项列在 `docs/07-roadmap.md`，不要在没有用户确认时自行选定。
 - Linux 统一验收用 `scripts/check-linux.sh`，分发验收用 `scripts/check-release.sh`；目标矩阵共用 `scripts/targets.sh`。可选 Chromium 验收由 `RIMGO_BROWSER_TEST=1` 启用，不是应用运行依赖。
-- WebUI 工作台改造范围、分阶段目标和验收状态见 `docs/09-webui-refresh.md`；每阶段验收后独立提交，不扩大到分组、下载或排序算法改造。
+- WebUI 的设计边界和“尚不在设计”中的能力见 `docs/06-ui.md`；不要自行扩大到分组、下载或排序算法改造。
 - 前端分栏比例与密度仅在页面会话内保留；副本名称、路径及缩略图复用领域层副本选择，不在前端另设优先级。
