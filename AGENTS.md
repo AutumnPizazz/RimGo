@@ -4,7 +4,7 @@
 
 项目名 RimGo，仓库名 `rimgo`，可执行文件 `rimgo`，应用数据目录 `rimgo`。
 
-RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前已完成 M1–M3 和 WebUI 工作台改造，M4 自动验收已通过，Windows/macOS 实机项待确认。设计文档在 `docs/`，先读 `docs/overview.md`、`docs/architecture.md`；已确定决策见 `docs/decisions.md`，发布验收与实机清单见 `docs/release-checklist.md`。
+RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系统默认浏览器访问。当前核心功能与 WebUI 工作台已完成，自动验收通过，Windows/macOS 实机项待确认。设计文档在 `docs/`，先读 `docs/overview.md`、`docs/architecture.md`；已确定决策见 `docs/decisions.md`，发布验收与实机清单见 `docs/release-checklist.md`。
 
 ## 约定
 
@@ -15,7 +15,7 @@ RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系
 - 只针对 RimWorld 1.7，不做 1.4–1.6 的兼容分支；`About.xml` 的版本化字段只取 `<v1.7>` 块。
 - 路径以自动探测为准，手动填写只是探测失败时的修正手段。
 - 许可证是 MITNC-1.0（MIT + NO CLAUDE），修改或分发时不要删掉 `LICENSE` 里的排除条款和版权行。
-- 社区规则用 RimSort 的 `communityRules.json` 格式，只作为软约束，第一版不内置规则快照。
+- 社区规则用 RimSort 的 `communityRules.json` 格式，只作为软约束，当前不内置规则快照。
 - 跨平台逻辑要能在 Linux 上用注入平台名和临时目录夹具测试，不依赖 Windows 实机。
 - 未决定的事项列在 `docs/roadmap.md`，不要在没有用户确认时自行选定。
 - Linux 统一验收用 `scripts/check-linux.sh`，分发验收用 `scripts/check-release.sh`；目标矩阵共用 `scripts/targets.sh`。可选 Chromium 验收由 `RIMGO_BROWSER_TEST=1` 启用，不是应用运行依赖。

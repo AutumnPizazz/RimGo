@@ -35,8 +35,8 @@
 | 平台 | 方式 | 进程名 |
 | --- | --- | --- |
 | Linux | 扫描 `/proc/*/comm` 或 `/proc/*/cmdline` | `RimWorld`（1.7 的实际可执行文件名）、`RimWorldLinux`、`RimWorldLinux.x86_64`；命令行包含 `RimWorld.dll` 也算命中 |
-| macOS | `pgrep -x` 或 sysctl 枚举，第一版用 `exec` 调 `pgrep` | `RimWorldMac` |
-| Windows | 枚举进程，第一版可调用 `tasklist` 解析输出，之后可换 syscall | `RimWorld.exe`、`RimWorldWin64.exe`、`RimWorldWin.exe` |
+| macOS | `pgrep -x` 或 sysctl 枚举，当前用 `exec` 调 `pgrep` | `RimWorldMac` |
+| Windows | 枚举进程，当前调用 `tasklist` 解析输出，之后可换 syscall | `RimWorld.exe`、`RimWorldWin64.exe`、`RimWorldWin.exe` |
 
 检测失败（命令不可用、权限不足）时按“不确定”处理：不直接拒绝，但写入前必须向用户明确提示无法确认游戏是否运行，让用户确认。
 
