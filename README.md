@@ -16,6 +16,7 @@ RimGo 是一个用 Go 编写的 RimWorld 1.7 模组管理器，提供本地 Web 
 - [界面设计](docs/06-ui.md)：页面结构和第一版的交互
 - [路线图与决策记录](docs/07-roadmap.md)：里程碑、测试数据和已确定的决策
 - [M4 阶段目标与发布验收](docs/08-release-checklist.md)：阶段验收、浏览器测试、分发检查和实机清单
+- [WebUI 工作台改造与验收](docs/09-webui-refresh.md)：布局改造范围、分阶段目标和实际验收状态
 
 ## 构建与运行
 

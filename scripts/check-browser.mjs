@@ -94,6 +94,8 @@ try {
   console.log('通过：首次设置、工坊候选追加去重、多目录扫描、清空、重新探测及页面重载。');
 
   await navigate('mods');
+  assert.equal(await page.locator('#nav [aria-current="page"]').getAttribute('data-page'), 'mods');
+  assert.equal(await page.locator('#saveBtn').textContent(), '保存到游戏');
   const initialOrder = await activeIDs();
   await page.locator('#modsSearch').fill('test');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'modsSearch', '输入过滤条件后应保留搜索框焦点');
@@ -102,6 +104,11 @@ try {
   await page.locator('[data-id="test.consumer"].row').dragTo(page.locator('[data-id="test.dep"].row'));
   await page.waitForFunction(() => document.querySelector('#activeList .row').dataset.id === 'test.dep');
   assert.deepEqual(await activeIDs(), ['test.dep', 'test.consumer']);
+  assert.match(await page.locator('#draftStatus').textContent(), /草稿未保存/);
+  await navigate('profiles');
+  assert.equal(await page.locator('#nav [aria-current="page"]').getAttribute('data-page'), 'profiles');
+  assert.match(await page.locator('#draftStatus').textContent(), /草稿未保存/);
+  await navigate('mods');
   await assertUnwritten();
   // 撤销也应恢复原列表对应的诊断，避免保留已排序草稿的诊断结果。
   await page.locator('#revertBtn').click();
@@ -110,6 +117,7 @@ try {
   await page.locator('#modsSearch').fill('');
   await page.locator('#sourceFilter').selectOption('ALL');
   assert.deepEqual(await activeIDs(), initialOrder);
+  assert.equal(await page.locator('#draftStatus').textContent(), '与游戏配置同步');
   await assertUnwritten();
   console.log('通过：搜索焦点、来源过滤、过滤后拖拽、撤销及诊断恢复，草稿不写文件。');
 

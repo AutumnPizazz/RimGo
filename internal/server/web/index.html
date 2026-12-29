@@ -8,25 +8,30 @@
 </head>
 <body>
 <div id="app">
-  <aside class="sidebar">
-    <div class="brand">RimGo <span class="version">RimWorld 1.7</span></div>
-    <nav id="nav">
-      <button data-page="mods" class="active">模组列表</button>
+  <header class="app-header">
+    <a class="brand" href="#" aria-label="RimGo 模组工作台">RimGo <span class="version">RimWorld 1.7</span></a>
+    <nav id="nav" aria-label="主导航">
+      <button data-page="mods" class="active" aria-current="page">模组工作台</button>
       <button data-page="all">全部模组</button>
       <button data-page="diagnostics">诊断 <span id="diagBadge" class="badge hidden"></span></button>
       <button data-page="profiles">方案</button>
       <button data-page="backups">备份</button>
       <button data-page="settings">设置</button>
     </nav>
-    <div class="sidebar-footer">
-      <div id="statusLine" class="muted"></div>
-      <button id="quitBtn" class="danger small">退出程序</button>
+    <div class="global-actions">
+      <span id="draftStatus" class="draft-status" role="status"></span>
+      <button id="saveBtn" class="primary">保存到游戏</button>
     </div>
-  </aside>
+  </header>
   <main id="main">
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     <div id="view"></div>
   </main>
+  <footer class="app-footer">
+    <span id="statusLine" class="muted"></span>
+    <span id="draftSummary" class="muted"></span>
+    <button id="quitBtn" class="small">退出程序</button>
+  </footer>
 </div>
 <script>window.RIMGO_TOKEN = "{{TOKEN}}";</script>
 <script src="/static/app.js"></script>

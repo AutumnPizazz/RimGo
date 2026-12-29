@@ -150,10 +150,26 @@ function sourceClass(m) {
 async function refreshState() {
   const st = await api('/api/state');
   state.state = st;
-  document.querySelectorAll('#nav button').forEach(b => b.classList.remove('active'));
-  const btn = $(`#nav button[data-page="${state.page}"]`);
-  if (btn) btn.classList.add('active');
-  $('#statusLine').textContent = st.paths.gameVersion ? '游戏版本 ' + st.paths.gameVersion : '';
+  updateShell();
+}
+
+function updateShell() {
+  $$('#nav button').forEach(btn => {
+    const current = btn.dataset.page === state.page;
+    btn.classList.toggle('active', current);
+    if (current) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
+  const status = $('#draftStatus');
+  status.textContent = state.dirty ? '● 草稿未保存' : '与游戏配置同步';
+  status.classList.toggle('is-dirty', state.dirty);
+  const added = state.active.filter(id => !state.savedActive.includes(id)).length;
+  const removed = state.savedActive.filter(id => !state.active.includes(id)).length;
+  $('#draftSummary').textContent = state.dirty
+    ? `新增 ${added} 项 · 停用 ${removed} 项 · 改动尚未写入游戏`
+    : '启用与排序改动先存为草稿，保存时自动备份';
+  const version = state.state && state.state.paths.gameVersion;
+  $('#statusLine').textContent = version ? `RimWorld ${version} · 已发现 ${state.mods.length} 个模组` : '本地运行 · 离线可用';
 }
 
 async function loadAll() {
@@ -179,6 +195,7 @@ async function loadAll() {
     state.active = state.savedActive.slice();
   }
   updateBadge();
+  updateShell();
 }
 
 function toolsParseRules(raw) {
@@ -200,7 +217,8 @@ function updateBadge() {
 }
 
 function setDirty(v) {
-  state.dirty = v;
+  state.dirty = v && JSON.stringify(state.active) !== JSON.stringify(state.savedActive);
+  updateShell();
   if (v) {
     refreshDiagnostics();
   } else {
@@ -238,6 +256,7 @@ function ruleIsEmpty(obj) {
 // ---------- 页面渲染 ----------
 
 function render() {
+  updateShell();
   const view = $('#view');
   const search = $('#modsSearch');
   const searchSelection = search && document.activeElement === search
@@ -270,12 +289,11 @@ function renderModsPage() {
   });
   const rows = visible.map(({ id, idx }) => renderActiveRow(id, idx)).join('') || `<div class="muted">${state.active.length ? '没有匹配的模组。' : '启用列表为空。'}</div>`;
   return `
-    <h1>模组列表</h1>
+    <h1>模组工作台</h1>
     <div class="muted">按加载顺序排列，拖拽排序；改动先作为草稿，点“保存”才写入 ModsConfig.xml。</div>
     <div class="toolbar">
-      <button id="applySortBtn" class="primary">应用推荐顺序</button>
+      <button id="applySortBtn">预览推荐顺序</button>
       <button id="revertBtn">撤销到上次保存</button>
-      <button id="saveBtn" class="primary">保存</button>
       ${state.state && state.state.configMissing ? '<span class="tag warn">ModsConfig.xml 不存在</span>' : ''}
     </div>
     ${dirtyBanner}
@@ -352,7 +370,6 @@ function bindModsPage() {
     render();
     refreshDiagnostics();
   };
-  $('#saveBtn').onclick = saveActive;
   const rescanBtn = $('#rescanModsBtn');
   if (rescanBtn) rescanBtn.onclick = async () => {
     try {
@@ -1183,6 +1200,8 @@ function showError(e) {
 // ---------- 启动 ----------
 
 async function init() {
+  $('#saveBtn').onclick = saveActive;
+  $('.brand').onclick = (event) => { event.preventDefault(); state.page = 'mods'; render(); };
   document.querySelectorAll('#nav button').forEach(btn => {
     btn.onclick = () => {
       state.page = btn.dataset.page;
