@@ -15,6 +15,8 @@ const state = {
   filter: '',
   sourceFilter: 'ALL',
   dirty: false,
+  busy: false,
+  busyLabel: '',
   preferredCopies: {},
   selected: null,
   detailTab: 'overview',
@@ -52,7 +54,9 @@ async function api(path, opts = {}) {
       headers['Content-Type'] = 'application/json';
     }
   }
-  const resp = await fetch(path, { method, headers, body, credentials: 'same-origin' });
+  let resp;
+  try { resp = await fetch(path, { method, headers, body, credentials: 'same-origin' }); }
+  catch { throw {code: 'connection_failed', message: '无法连接 RimGo 本地服务', detail: '请确认程序仍在运行，再重试当前操作。'}; }
   const ct = resp.headers.get('content-type') || '';
   let data = null;
   if (ct.includes('application/json')) {
@@ -75,49 +79,6 @@ function toast(msg, kind = '') {
   el.className = 'toast' + (kind ? ' ' + kind : '');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), 4500);
-}
-
-// confirmDialog 显示一个模态确认框，默认焦点在“取消”，按 Esc 也等同取消。
-// 返回 Promise<boolean>。
-function confirmDialog(message, opts = {}) {
-  const confirmLabel = opts.confirmLabel || '继续';
-  const cancelLabel = opts.cancelLabel || '取消';
-  return new Promise(resolve => {
-    const backdrop = document.createElement('div');
-    backdrop.className = 'modal-backdrop';
-    backdrop.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
-      <h3>${esc(opts.title || '请确认')}</h3>
-      <div class="confirm-message">${esc(message).replace(/\n/g, '<br>')}</div>
-      <div class="actions">
-        <button id="confirmCancel">${esc(cancelLabel)}</button>
-        ${opts.danger ? `<button id="confirmOk" class="danger">${esc(confirmLabel)}</button>` : `<button id="confirmOk" class="primary">${esc(confirmLabel)}</button>`}
-      </div>
-    </div>`;
-    document.body.appendChild(backdrop);
-    const okBtn = backdrop.querySelector('#confirmOk');
-    const cancelBtn = backdrop.querySelector('#confirmCancel');
-    const close = (value) => {
-      document.removeEventListener('keydown', onKey);
-      backdrop.remove();
-      resolve(value);
-    };
-    const onKey = (ev) => {
-      if (ev.key === 'Escape') { ev.preventDefault(); close(false); }
-    };
-    document.addEventListener('keydown', onKey);
-    cancelBtn.onclick = () => close(false);
-    okBtn.onclick = () => close(true);
-    backdrop.onclick = (ev) => { if (ev.target === backdrop) close(false); };
-    // 默认焦点放在取消上，避免误按回车直接写入。
-    cancelBtn.focus();
-  });
-}
-
-let modalSeq = 0;
-async function confirmOrCancel(message, opts = {}) {
-  const seq = ++modalSeq;
-  const result = await confirmDialog(message, opts);
-  return seq === modalSeq ? result : false;
 }
 
 function modId(m) { return (m.packageId || '').toLowerCase(); }
@@ -157,6 +118,7 @@ async function refreshState() {
 }
 
 function updateShell() {
+  if (!$('#app')) return;
   $$('#nav button').forEach(btn => {
     const current = btn.dataset.page === state.page;
     btn.classList.toggle('active', current);
@@ -164,7 +126,16 @@ function updateShell() {
     else btn.removeAttribute('aria-current');
   });
   const status = $('#draftStatus');
-  status.textContent = state.dirty ? '● 草稿未保存' : '与游戏配置同步';
+  status.textContent = !state.state ? '正在读取配置' : state.dirty ? '● 草稿未保存'
+    : state.state.configMissing ? '尚未创建游戏配置' : state.state.configError ? '游戏配置无法解析' : '与游戏配置同步';
+  $('#saveBtn').disabled = state.busy || !state.state;
+  $('#quitBtn').disabled = state.busy;
+  $('#nav').inert = state.busy;
+  $('.brand').inert = state.busy;
+  $('#view').inert = state.busy;
+  $('#view').setAttribute('aria-busy', String(state.busy));
+  $('#operationStatus').textContent = state.busy ? state.busyLabel + '…' : '';
+  $('#operationStatus').classList.toggle('hidden', !state.busy);
   status.classList.toggle('is-dirty', state.dirty);
   const added = state.active.filter(id => !state.savedActive.includes(id)).length;
   const removed = state.savedActive.filter(id => !state.active.includes(id)).length;
@@ -176,6 +147,7 @@ function updateShell() {
 }
 
 async function loadAll() {
+  ++diagSeq;
   await refreshState();
   const [modsResp, diagResp, profResp, backupResp, rulesResp, communityResp] = await Promise.all([
     api('/api/mods'),
@@ -244,6 +216,7 @@ async function refreshDiagnostics() {
       if (state.detailTab === 'issues' && state.selected) {
         $('#modDetail').innerHTML = renderDetailContent();
         bindDetail();
+        guardAsyncActions($('#modDetail'));
       }
     } else if (state.page === 'diagnostics') render();
   } catch (e) { /* 草稿诊断失败不打断交互 */ }
@@ -285,6 +258,7 @@ function render() {
   }
   $$('[data-scroll]', view).forEach(el => { el.scrollTop = state.scroll[el.dataset.scroll] || 0; });
   $('#main').scrollTop = mainScroll;
+  guardAsyncActions(view);
   const next = focusID && document.getElementById(focusID);
   if (next) {
     next.focus({ preventScroll: true });
@@ -327,7 +301,7 @@ function renderProfilesPage() {
 
 function bindProfilesPage() {
   $('#newProfileBtn').onclick = async () => {
-    const name = prompt('方案名称：', '方案 ' + new Date().toLocaleDateString());
+    const name = await nameDialog('保存当前草稿为方案', '方案 ' + new Date().toLocaleDateString());
     if (!name) return;
     try {
       await api('/api/profiles', { method: 'POST', body: { name, activeMods: state.active } });
@@ -376,19 +350,15 @@ function bindProfilesPage() {
     };
   });
   $$('[data-profile-apply]').forEach(btn => {
-    btn.onclick = () => {
+    btn.onclick = async () => {
       const id = btn.dataset.profileApply;
-      const p = state.profiles.find(x => x.id === id);
-      if (!p) return;
-      state.active = (p._full && p._full.activeMods) ? p._full.activeMods.slice() : state.active;
-      // 从后端读取完整方案
-      api('/api/profiles/' + id).then(full => {
-        state.active = (full.activeMods || []).slice();
-        setDirty(true);
-        state.page = 'mods';
-        render();
-        toast('已载入方案到草稿，点“保存”写入 ModsConfig.xml', 'ok');
-      }).catch(showError);
+      if (!await confirmDiscardDraft('载入方案会替换当前未保存的草稿，游戏配置不会改变。继续吗？')) return;
+      const full = await api('/api/profiles/' + encodeURIComponent(id));
+      state.active = (full.activeMods || []).slice();
+      setDirty(true);
+      state.page = 'mods';
+      render();
+      toast('已载入方案到草稿，点“保存到游戏”写入 ModsConfig.xml', 'ok');
     };
   });
   $$('[data-profile-dup]').forEach(btn => {
@@ -403,7 +373,7 @@ function bindProfilesPage() {
     btn.onclick = async () => {
       const id = btn.dataset.profileRename;
       const p = state.profiles.find(x => x.id === id);
-      const name = prompt('新名称：', p ? p.name : '');
+      const name = await nameDialog('重命名方案', p ? p.name : '');
       if (!name) return;
       try {
         await api('/api/profiles/' + id, { method: 'PUT', body: { name } });
@@ -463,7 +433,7 @@ function bindBackupsPage() {
   $$('[data-backup-restore]').forEach(btn => {
     btn.onclick = async () => {
       const name = btn.dataset.backupRestore;
-      const ok = await confirmOrCancel('恢复备份 ' + name + '？\n整个 ModsConfig.xml 会被替换为备份内容，当前文件会先自动备份。', { title: '恢复备份', confirmLabel: '恢复', danger: true });
+      const ok = await confirmOrCancel('恢复备份 ' + name + '？\n整个 ModsConfig.xml 会被替换为备份内容，当前文件会先自动备份，未保存的草稿会被丢弃。', { title: '恢复备份', confirmLabel: '恢复', danger: true });
       if (!ok) return;
       const confirmState = {};
       for (let attempt = 0; attempt < 4; attempt++) {
@@ -621,14 +591,18 @@ function bindSettingsPage() {
     } catch (err) { showError(err); }
   };
   $('#savePathsBtn').onclick = async () => {
+    if (!await confirmDiscardDraft('保存路径会重新读取目标游戏配置，当前未保存的启用草稿会被替换。继续吗？')) return;
     try {
       await api('/api/config/update', { method: 'POST', body: pathSettings() });
+      setDirty(false);
       await loadAll(); render(); toast('路径已保存并重新扫描', 'ok');
     } catch (e) { showError(e); }
   };
   $('#reprobeBtn').onclick = async () => {
+    if (!await confirmDiscardDraft('重新探测可能切换自动选择的游戏路径，当前未保存的草稿会被替换。继续吗？')) return;
     try {
       await api('/api/probe/refresh', { method: 'POST', body: {} });
+      setDirty(false);
       await loadAll(); render(); toast('已重新探测', 'ok');
     } catch (e) { showError(e); }
   };
@@ -773,16 +747,16 @@ function bindDetail() {
     } catch (e) { showError(e); }
   };
   const currentObj = () => normalizedRuleObj(state.userRules[n]);
-  $('#addRuleBtn').onclick = () => {
+  $('#addRuleBtn').onclick = async () => {
     const type = $('#ruleType').value;
     const target = $('#ruleTarget').value;
     if (!target) return;
     const obj = currentObj();
     obj[type][target] = { comment: '' };
-    saveUserRule(obj);
+    await saveUserRule(obj);
   };
-  $('#topRuleBtn').onclick = () => { const obj = currentObj(); obj.loadTop = { value: true, comment: '' }; obj.loadBottom = { value: false, comment: '' }; saveUserRule(obj); };
-  $('#bottomRuleBtn').onclick = () => { const obj = currentObj(); obj.loadBottom = { value: true, comment: '' }; obj.loadTop = { value: false, comment: '' }; saveUserRule(obj); };
+  $('#topRuleBtn').onclick = async () => { const obj = currentObj(); obj.loadTop = { value: true, comment: '' }; obj.loadBottom = { value: false, comment: '' }; await saveUserRule(obj); };
+  $('#bottomRuleBtn').onclick = async () => { const obj = currentObj(); obj.loadBottom = { value: true, comment: '' }; obj.loadTop = { value: false, comment: '' }; await saveUserRule(obj); };
   $$('[data-del-rule]', panel).forEach(btn => {
     btn.onclick = async () => {
       const [type, target] = btn.dataset.delRule.split(':');
@@ -818,6 +792,7 @@ function bindDetail() {
 // ---------- 排序预览与保存 ----------
 
 function openSortPreview(res) {
+  if (activeModal) return;
   const names = res.names || {};
   const before = res.before || [];
   const after = res.after || [];
@@ -835,7 +810,6 @@ function openSortPreview(res) {
   }).join('');
   const cycles = (res.cycles || []).map(c => `<div class="card sev-error"><strong>约束冲突</strong><p class="note">${esc((c.path || []).join(' → '))}</p><p class="note">被放弃的规则：${esc(c.chosen.from)} → ${esc(c.chosen.to)}（${esc(c.chosen.source)}:${esc(c.chosen.kind)}）</p></div>`).join('');
   const modal = document.createElement('div');
-  const opener = document.activeElement;
   modal.className = 'modal-backdrop';
   modal.innerHTML = `<div class="modal sort-modal" role="dialog" aria-modal="true" aria-labelledby="sortTitle">
     <div><span class="eyebrow">SORT PREVIEW</span><h3 id="sortTitle">推荐顺序预览</h3><p class="muted" id="sortSummary">共 ${after.length} 项 · ${movedCount} 项位置变化 · ${(res.cycles || []).length} 处约束冲突</p><p class="note">仅替换当前草稿，不会立即写入游戏，也不会修复缺失文件。</p></div>
@@ -843,14 +817,9 @@ function openSortPreview(res) {
     <div class="sort-content">${cycles}<div class="sort-table-heading"><span>旧位置 → 新位置</span><span>模组</span></div><div class="list" id="sortList">${rows}</div><div id="sortEmpty" class="empty-state hidden">没有位置变化。</div></div>
     <div class="actions"><button id="cancelSort">取消</button><button id="confirmSort" class="primary">应用到草稿</button></div>
   </div>`;
-  document.body.appendChild(modal);
-  const closeSort = () => {
-    document.removeEventListener('keydown', onSortKey);
-    modal.remove();
-    if (opener && opener.isConnected) opener.focus({preventScroll: true});
-  };
-  const onSortKey = event => { if (event.key === 'Escape') { event.preventDefault(); closeSort(); } };
-  document.addEventListener('keydown', onSortKey);
+  let release;
+  const closeSort = () => release();
+  release = mountModal(modal, closeSort, '#cancelSort');
   const filter = () => {
     const onlyChanges = $('#sortChangesOnly', modal).checked;
     $$('#sortList .row', modal).forEach(row => { row.hidden = onlyChanges && row.dataset.changed === 'false'; });
@@ -859,7 +828,6 @@ function openSortPreview(res) {
   $('#sortChangesOnly', modal).onchange = filter;
   filter();
   $('#cancelSort', modal).onclick = closeSort;
-  modal.onclick = event => { if (event.target === modal) closeSort(); };
   $('#confirmSort', modal).onclick = () => {
     state.active = after.slice();
     setDirty(true);
@@ -868,15 +836,15 @@ function openSortPreview(res) {
     render();
     toast('已替换草稿，尚未写入 ModsConfig.xml', 'ok');
   };
-  $('#cancelSort', modal).focus();
 }
 
 async function saveActive() {
   // confirmState 累积用户已经确认过的项目；后端每次只返回当前阻塞的原因。
   const confirmState = {};
+  const activeMods = state.active.slice();
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      const resp = await api('/api/save', { method: 'POST', body: Object.assign({ activeMods: state.active }, confirmState) });
+      const resp = await api('/api/save', { method: 'POST', body: Object.assign({ activeMods }, confirmState) });
       setDirty(false);
       await loadAll();
       state.savedActive = (state.state.activeMods || resp.activeMods || state.active).slice();
@@ -949,15 +917,27 @@ async function handleSaveError(e, isSave) {
 }
 
 function showError(e) {
-  console.error(e);
-  const msg = e && (e.message || e.code) ? (e.message || e.code) + (e.detail ? '：' + e.detail : '') : String(e);
-  toast(msg, 'error');
+  const message = e && (e.message || e.code) || String(e);
+  $('#errorTitle').textContent = message;
+  $('#errorDetail').textContent = e && e.detail || '';
+  $('#errorPanel').classList.remove('hidden');
+  toast(message, 'error');
 }
 
 // ---------- 启动 ----------
 
 async function init() {
   $('#saveBtn').onclick = saveActive;
+  $('#dismissErrorBtn').onclick = () => $('#errorPanel').classList.add('hidden');
+  window.addEventListener('beforeunload', event => {
+    if (state.dirty || state.busy) { event.preventDefault(); event.returnValue = ''; }
+  });
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (!activeModal && !state.busy && state.state) withBusy('保存到游戏', saveActive);
+    }
+  });
   $('.brand').onclick = (event) => { event.preventDefault(); state.page = 'mods'; render(); };
   document.querySelectorAll('#nav button').forEach(btn => {
     btn.onclick = () => {
@@ -969,8 +949,10 @@ async function init() {
     const okQuit = await confirmOrCancel('退出 RimGo？正在运行的服务会停止，未保存的草稿会丢失。', { title: '退出程序', confirmLabel: '退出', danger: true });
     if (!okQuit) return;
     try { await api('/api/quit', { method: 'POST', body: {} }); } catch (e) {}
+    state.dirty = false;
     document.body.innerHTML = '<div style="padding:40px;text-align:center">RimGo 已退出，可以关闭此页面。</div>';
   };
+  guardAsyncActions($('#app'));
   try {
     await loadAll();
     if (state.state && !state.state.firstRunDone) {

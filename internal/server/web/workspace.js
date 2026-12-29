@@ -123,7 +123,7 @@ function bindWorkspace() {
     try { openSortPreview(await api('/api/sort', {method: 'POST', body: {activeMods: state.active}})); }
     catch (e) { showError(e); }
   };
-  $('#revertBtn').onclick = () => { state.active = state.savedActive.slice(); setDirty(false); render(); refreshDiagnostics(); };
+  $('#revertBtn').onclick = async () => { if (!await confirmDiscardDraft('还原到上次保存会丢弃当前未保存的启用和排序改动。继续吗？')) return; state.active = state.savedActive.slice(); setDirty(false); render(); refreshDiagnostics(); };
   $('#rescanModsBtn').onclick = async () => {
     try { await api('/api/scan', {method: 'POST', body: {}}); await loadAll(); render(); toast('扫描完成', 'ok'); }
     catch (e) { showError(e); }

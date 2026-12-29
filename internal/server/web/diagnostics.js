@@ -65,6 +65,7 @@ function bindIssuePanel() {
   $('#issueSeverity').onchange = e => { state.issueSeverity = e.target.value; updateIssuePanel(); };
   $('#fullDiagnosticsBtn').onclick = () => { state.page = 'diagnostics'; render(); };
   bindDiagnosticActions($('#issuePanel'));
+  guardAsyncActions($('#issuePanel'));
 }
 
 function renderDiagnosticsPage() {

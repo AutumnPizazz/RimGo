@@ -24,15 +24,18 @@
   </header>
   <main id="main">
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <section id="errorPanel" class="error-panel hidden" role="alert"><div class="grow"><strong id="errorTitle"></strong><details><summary>错误详情</summary><pre id="errorDetail"></pre></details></div><button id="dismissErrorBtn" class="small">关闭错误</button></section>
     <div id="view"></div>
   </main>
   <footer class="app-footer">
+    <span id="operationStatus" class="operation-status hidden" role="status"></span>
     <span id="statusLine" class="muted"></span>
     <span id="draftSummary" class="muted"></span>
     <button id="quitBtn" class="small">退出程序</button>
   </footer>
 </div>
 <script>window.RIMGO_TOKEN = "{{TOKEN}}";</script>
+<script src="/static/ui.js"></script>
 <script src="/static/diagnostics.js"></script>
 <script src="/static/workspace.js"></script>
 <script src="/static/app.js"></script>

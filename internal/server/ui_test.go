@@ -29,7 +29,7 @@ func TestEmbeddedAssetsPresent(t *testing.T) {
 	if strings.Contains(body.String(), "http://") || strings.Contains(body.String(), "https://") {
 		t.Errorf("index references external resource")
 	}
-	for _, asset := range []string{"app.js", "workspace.js", "diagnostics.js", "style.css"} {
+	for _, asset := range []string{"app.js", "workspace.js", "diagnostics.js", "ui.js", "style.css"} {
 		req, _ := http.NewRequest("GET", c.ts.URL+"/static/"+asset, nil)
 		req.Host = strings.TrimPrefix(c.ts.URL, "http://")
 		resp, err := http.DefaultClient.Do(req)
@@ -77,7 +77,7 @@ func readAllBytes(resp *http.Response) ([]byte, error) {
 
 // TestStaticEmbedMatchesDisk 确认内嵌资源与 web/ 目录源码一致，避免改源码忘记同步。
 func TestStaticEmbedMatchesDisk(t *testing.T) {
-	for _, name := range []string{"index.html", "app.js", "workspace.js", "diagnostics.js", "style.css"} {
+	for _, name := range []string{"index.html", "app.js", "workspace.js", "diagnostics.js", "ui.js", "style.css"} {
 		embedded, err := webFS.ReadFile("web/" + name)
 		if err != nil {
 			t.Fatalf("embedded %s: %v", name, err)
