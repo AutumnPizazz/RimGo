@@ -121,6 +121,7 @@ summary { cursor: pointer; font-weight: 600; }
 .mod-row:hover { background: #f6f8fc; }
 .mod-row.selected { background: var(--accent-soft); border-color: #c3d4f8; }
 .mod-row.drag-over { border-top: 2px solid var(--accent); }
+.pick-order { flex: none; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 650; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 .mod-select { border: 0; background: transparent !important; padding: 2px 0; text-align: left; overflow: hidden; }
 .mod-select .name, .mod-select .meta { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mod-select .name { font-size: 13px; font-weight: 550; }
@@ -144,6 +145,11 @@ summary { cursor: pointer; font-weight: 600; }
 .workspace-note { display: flex; justify-content: space-between; gap: 8px; flex: none; }
 .workspace-mobile-tabs { display: none; }
 /* 问题与排序差异在当前操作上下文中展示。 */
+#selectionBar { flex: none; }
+.selection-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid #c6d7f8; border-radius: var(--radius); background: var(--accent-soft); font-size: 12px; }
+.selection-bar .selection-summary { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.selection-bar .selection-hint { color: var(--muted); flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.selection-actions { display: flex; align-items: center; gap: 6px; flex: none; flex-wrap: nowrap; margin-left: auto; }
 #issuePanel { flex: none; min-height: 0; }
 .issue-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .issue-bar button { border-color: transparent; }
@@ -295,6 +301,10 @@ summary { cursor: pointer; font-weight: 600; }
   .wide-label { display: none; }
   #issueInfo { display: none; }
   #fullDiagnosticsBtn { margin-left: auto; }
+  .selection-bar { padding: 4px 6px; gap: 4px; font-size: 11px; }
+  .selection-bar .selection-hint { display: none; }
+  .selection-actions { gap: 4px; margin-left: 0; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .selection-actions button { flex: none; padding: 3px 6px; font-size: 11px; }
 }
 @media (max-height: 600px) {
   .workspace-page { overflow: auto !important; }

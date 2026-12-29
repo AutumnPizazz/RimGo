@@ -26,6 +26,9 @@ const state = {
   libraryFilter: '',
   librarySource: 'ALL',
   libraryMode: 'inactive',
+  librarySelection: [],
+  activeSelection: [],
+  selectionAnchor: null,
   workspaceTab: 'active',
   density: 'standard',
   listSplit: 45,
@@ -685,7 +688,6 @@ function openDetail(id, path = '') {
   if (!state.selected || state.selected.id !== id || state.selected.path !== path) state.resetDetailScroll = true;
   state.selected = { id, path };
   setDetailOpen(true);
-  syncSelectedRows();
   refreshDetailPane();
 }
 
@@ -1011,7 +1013,23 @@ async function init() {
   });
   document.addEventListener('keydown', event => {
     if (!$('#app')) return;
-    if (event.key === 'Escape' && !activeModal && !state.busy && state.page === 'mods' && state.detailOpen && window.matchMedia('(max-width: 1200px)').matches) { setDetailOpen(false); $('#showDetailBtn').focus(); }
+    if (event.key === 'Escape' && !activeModal && !state.busy && state.page === 'mods') {
+      if (state.detailOpen && window.matchMedia('(max-width: 1200px)').matches) {
+        setDetailOpen(false);
+        $('#showDetailBtn').focus();
+      }
+      const target = event.target;
+      const inField = target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]');
+      if (!inField) clearWorkspaceSelection();
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && state.page === 'mods' && !activeModal && !state.busy) {
+      const target = event.target;
+      const inField = target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]');
+      if (!inField) {
+        event.preventDefault();
+        selectAllContextList(target);
+      }
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
       event.preventDefault();
       if (!activeModal && !state.busy && state.state) withBusy('保存到游戏', saveActive);

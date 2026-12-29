@@ -129,6 +129,19 @@ function locateMod(id, clearFilters = false) {
     : !!mod && !matchesMod(mod, id, state.libraryFilter, state.librarySource);
   state.locate = {id: raw || id, hidden, absent: !raw && !mod};
   state.workspaceTab = raw ? 'active' : 'library';
+  if (raw) {
+    state.activeSelection = [raw];
+    state.librarySelection = [];
+    state.selectionAnchor = {list: 'active', id: raw};
+  } else if (mod) {
+    state.librarySelection = [mod.packageId];
+    state.activeSelection = [];
+    state.selectionAnchor = {list: 'library', id: mod.packageId};
+  } else {
+    state.librarySelection = [];
+    state.activeSelection = [];
+    state.selectionAnchor = null;
+  }
   state.selected = {id: raw || id, path: ''};
   state.resetDetailScroll = true;
   state.detailOpen = true;

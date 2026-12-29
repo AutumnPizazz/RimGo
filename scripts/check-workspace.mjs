@@ -16,6 +16,9 @@ try {
   await page.route('**/*', route => route.request().url().startsWith(fixture.url + '/') ? route.continue() : route.abort());
   const originalXML = await readFile(fixture.modsConfig, 'utf8');
   const navigate = pageName => page.locator(`#nav [data-page="${pageName}"]`).click();
+  const activeIds = () => page.locator('#activeList .mod-row').evaluateAll(rows => rows.map(row => row.dataset.id));
+  const waitActivePrefix = ids => page.waitForFunction(ids => JSON.stringify([...document.querySelectorAll('#activeList .mod-row')].slice(0, ids.length).map(row => row.dataset.id)) === JSON.stringify(ids), ids);
+  const waitActiveSuffix = ids => page.waitForFunction(ids => JSON.stringify([...document.querySelectorAll('#activeList .mod-row')].slice(-ids.length).map(row => row.dataset.id)) === JSON.stringify(ids), ids);
   const noOverflow = async () => {
     const layout = await page.evaluate(() => ({
       document: [document.documentElement.scrollWidth, window.innerWidth],
@@ -134,6 +137,127 @@ try {
   await page.locator('#diagRetryBtn').click();
   await page.locator('#diagRetryBtn').waitFor({state: 'detached'});
   assert.equal(await page.evaluate(() => document.querySelector('#activeList .mod-row[data-id="ui.catalog.150"]') === window.__retryRow), true, '诊断刷新不应重建列表行');
+
+  // 多选与批量操作：修饰键连选、选择序号、按选择顺序启用/移动、筛选清空、键盘选择和整组拖拽。
+  await page.locator('#librarySearch').fill('ui.catalog.3');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 100);
+  await page.locator('#libraryList [data-select="ui.catalog.300"]').click();
+  assert.match(await page.locator('#selectionBar').textContent(), /模组库已选 1 项/);
+  await page.locator('#libraryList [data-select="ui.catalog.304"]').click({modifiers: ['Control']});
+  assert.match(await page.locator('#selectionBar').textContent(), /模组库已选 2 项/);
+  assert.equal(await page.locator('#libraryList [data-id="ui.catalog.300"] .pick-order').textContent(), '1');
+  assert.equal(await page.locator('#libraryList [data-id="ui.catalog.304"] .pick-order').textContent(), '2');
+  await page.locator('#libraryList [data-select="ui.catalog.307"]').click({modifiers: ['Shift']});
+  assert.match(await page.locator('#selectionBar').textContent(), /模组库已选 4 项/);
+  assert.equal(await page.locator('#libraryList [data-id="ui.catalog.300"] .pick-order').getAttribute('hidden'), '');
+  assert.equal(await page.locator('#libraryList [data-id="ui.catalog.307"] .pick-order').textContent(), '4');
+  await page.locator('#libraryList [data-select="ui.catalog.300"]').click({modifiers: ['Control', 'Shift']});
+  assert.match(await page.locator('#selectionBar').textContent(), /模组库已选 8 项/);
+  assert.equal(await page.locator('#libraryList [data-id="ui.catalog.300"] .pick-order').textContent(), '5');
+  assert.equal(await page.locator('#libraryList [data-id="ui.catalog.307"] .pick-order').textContent(), '4');
+  assert.equal(await page.locator('#selectionBar [data-bulk="enable"]').textContent(), '启用所选（8）');
+  await page.locator('#selectionBar [data-bulk="enable"]').click();
+  await page.waitForFunction(() => document.querySelector('#activeCount').textContent.includes('/ 312'));
+  const enabledOrder = ['ui.catalog.304', 'ui.catalog.305', 'ui.catalog.306', 'ui.catalog.307', 'ui.catalog.300', 'ui.catalog.301', 'ui.catalog.302', 'ui.catalog.303'];
+  await waitActiveSuffix(enabledOrder);
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 92);
+
+  await page.locator('#libraryList .mod-select').first().click();
+  await page.keyboard.press('Control+a');
+  await page.waitForFunction(() => document.querySelector('#selectionBar').textContent.includes('模组库已选 92 项'));
+  assert.equal(await page.locator('#libraryList .pick-order:not([hidden])').count(), 92);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  assert.equal(await page.locator('#libraryList .mod-row.selected').count(), 0);
+
+  await page.locator('#libraryList .mod-select').first().click();
+  await page.locator('#librarySearch').fill('599');
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
+  await page.locator('#clearLibraryBtn').click();
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length > 200);
+
+  await page.locator('#libraryMode').selectOption('all');
+  await page.locator('#librarySearch').fill('Workshop Duplicate');
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
+  await page.locator('#libraryList .mod-select').click();
+  assert.match(await page.locator('#selectionBar').textContent(), /模组库已选 1 项/);
+  assert.match(await page.locator('#selectionBar').textContent(), /1 项已启用或不可启用，将跳过/);
+  assert.equal(await page.locator('#selectionBar [data-bulk="enable"]').isDisabled(), true);
+  assert.equal(await page.locator('#selectionBar [data-bulk="enable"]').textContent(), '启用所选（0）');
+  await page.keyboard.press('Escape');
+  await page.locator('#clearLibraryBtn').click();
+  await page.locator('#libraryMode').selectOption('inactive');
+
+  await page.locator('#activeList [data-select="ui.catalog.304"]').click();
+  await page.locator('#activeList [data-select="ui.catalog.300"]').click({modifiers: ['Control']});
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 2 项/);
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.304"] .pick-order').textContent(), '1');
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.300"] .pick-order').textContent(), '2');
+  await page.locator('#selectionBar [data-bulk="top"]').click();
+  await waitActivePrefix(['ui.catalog.304', 'ui.catalog.300']);
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 2 项/);
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.304"] .pick-order').textContent(), '1');
+  await page.locator('#selectionBar [data-bulk="down"]').click();
+  await waitActivePrefix(['brrainz.harmony', 'ui.catalog.304', 'ui.catalog.300']);
+  await page.locator('#selectionBar [data-bulk="up"]').click();
+  await waitActivePrefix(['ui.catalog.304', 'ui.catalog.300']);
+  await page.locator('#selectionBar [data-bulk="bottom"]').click();
+  await waitActiveSuffix(['ui.catalog.304', 'ui.catalog.300']);
+  await page.locator('#activeList .mod-row[data-id="ui.catalog.304"] .grab').dragTo(page.locator('#activeList .mod-row[data-id="ui.catalog.303"]'));
+  await waitActiveSuffix(['ui.catalog.304', 'ui.catalog.300', 'ui.catalog.303']);
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 2 项/);
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.304"] .pick-order').textContent(), '1');
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.300"] .pick-order').textContent(), '2');
+
+  await page.locator('#modsSearch').fill('ui.catalog.304');
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  await page.waitForFunction(() => document.querySelectorAll('#activeList .mod-row').length === 1);
+  await page.locator('#clearActiveBtn').click();
+  await page.waitForFunction(() => document.querySelectorAll('#activeList .mod-row').length === 312);
+
+  await page.locator('#modsSearch').fill('ui.catalog.30');
+  await page.waitForFunction(() => document.querySelectorAll('#activeList .mod-row').length === 8);
+  await page.locator('#activeList .mod-select').first().click();
+  await page.keyboard.press('Control+a');
+  await page.waitForFunction(() => document.querySelector('#selectionBar').textContent.includes('启用顺序已选 8 项'));
+  await page.locator('#selectionBar [data-bulk="disable"]').click();
+  await page.waitForFunction(() => document.querySelector('#activeCount').textContent.includes('/ 304'));
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  assert(!(await activeIds()).includes('ui.catalog.300'));
+  assert(!(await activeIds()).includes('ui.catalog.304'));
+  await page.locator('#clearActiveBtn').click();
+  await page.waitForFunction(() => document.querySelectorAll('#activeList .mod-row').length === 304);
+
+  await page.locator('#modsSearch').fill('ui.catalog.00');
+  await page.waitForFunction(() => document.querySelectorAll('#activeList .mod-row').length === 10);
+  await page.locator('#activeList .mod-select').first().click();
+  await page.keyboard.press('ArrowDown');
+  assert.match(await page.locator('#modDetail h2').textContent(), /001 中文模组/);
+  await page.keyboard.press('Shift+ArrowDown');
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 2 项/);
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.001"] .pick-order').textContent(), '1');
+  assert.equal(await page.locator('#activeList [data-id="ui.catalog.002"] .pick-order').textContent(), '2');
+  await page.keyboard.press('Shift+ArrowDown');
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 3 项/);
+  await navigate('profiles');
+  await navigate('mods');
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 3 项/);
+  assert.equal(await page.locator('#activeList .mod-row.selected').count(), 3);
+  await page.locator('#activeList [data-select="ui.catalog.003"]').focus();
+  await page.keyboard.press('ArrowUp');
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 1 项/);
+  await page.keyboard.press('Space');
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  await page.keyboard.press('Space');
+  assert.match(await page.locator('#selectionBar').textContent(), /启用顺序已选 1 项/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#selectionBar').isVisible(), false);
+  assert.equal(await page.locator('#activeList .mod-row.selected').count(), 0);
+  await page.locator('#clearActiveBtn').click();
+  await page.waitForFunction(() => document.querySelectorAll('#activeList .mod-row').length === 304);
+
   // 各低频页面在窄窗也不横向溢出，路径输入不触发写文件。
   await page.setViewportSize({width: 375,height: 740});
   for (const pageName of ['diagnostics','profiles','backups','settings']) { await navigate(pageName); await noOverflow(); await screenshot(`page-${pageName}`); }
@@ -143,5 +267,5 @@ try {
   const backups = await page.evaluate(async () => (await (await fetch('/api/backups')).json()).backups);
   assert.deepEqual(backups, []);
   assert.deepEqual(errors, []);
-  console.log('通过：600 项模组夹具、305 项启用列表、长名称、缺失/重复副本、键盘选中、滚动保持、分栏指针/键盘、密度和六种窗口尺寸；所有操作均未写入游戏。');
+  console.log('通过：600 项模组夹具、305 项启用列表、长名称、缺失/重复副本、键盘选中、多选批量启停移动与整组拖拽、滚动保持、分栏指针/键盘、密度和六种窗口尺寸；所有操作均未写入游戏。');
 } finally { await browser.close(); }

@@ -96,6 +96,7 @@ function renderWorkspace() {
         <div class="mod-list" id="activeList" role="list" aria-label="启用顺序列表" data-scroll="active"></div>
       </section>
     </div>
+    <div id="selectionBar" class="selection-bar"${hasWorkspaceSelection() ? '' : ' hidden'}></div>
     <div id="issuePanel">${renderIssuePanel()}</div>
     <div class="workspace-note note">拖拽手柄调整顺序；筛选后序号仍是真实加载位置。启用新模组默认追加末尾。${state.notes.length ? `<button id="scanNotesBtn" class="small">扫描提示（${state.notes.length}）</button>` : ''}</div>
   </div>`;
@@ -105,7 +106,11 @@ function renderModRow(id, idx, m, library = false, ctx) {
   ctx = ctx || buildListContext();
   const key = normId(id);
   const active = ctx.activeKeys.has(key);
-  const selected = state.selected && (state.selected.path ? state.selected.path === (m && m.path) : state.selected.id === id);
+  const selection = library ? state.librarySelection : state.activeSelection;
+  const pickIndex = selection.indexOf(id);
+  const picked = pickIndex >= 0;
+  const showOrder = picked && selection.length > 1;
+  const orderText = showOrder ? String(pickIndex + 1) : '';
   const tags = [];
   if (!m) tags.push('<span class="tag err">缺失</span>');
   else {
@@ -116,9 +121,10 @@ function renderModRow(id, idx, m, library = false, ctx) {
   }
   const source = m ? `<span class="source-label ${sourceClass(m)}">${esc(sourceLabel(m))}</span>` : '';
   const name = m ? (m.name || m.packageId || '无法解析的模组') : id;
-  return `<div class="row mod-row ${selected ? 'selected' : ''} ${state.locate && normId(state.locate.id) === key ? 'located' : ''}" role="listitem" data-index="${idx}" data-id="${esc(id)}" data-path="${esc(m && m.path || '')}">
+  return `<div class="row mod-row ${picked ? 'selected' : ''} ${state.locate && normId(state.locate.id) === key ? 'located' : ''}" role="listitem" data-index="${idx}" data-id="${esc(id)}" data-path="${esc(m && m.path || '')}">
     ${library ? '' : `<span class="grab" draggable="true" title="拖拽调整加载顺序">⠿</span><span class="load-index">${String(idx + 1).padStart(3, '0')}</span>`}
-    <button class="mod-select grow" aria-pressed="${!!selected}" id="${library ? 'library' : 'active'}-select-${esc(encodeURIComponent(library ? m.path : id))}" data-select="${esc(id)}" title="${esc(name)}"><span class="name">${esc(name)}</span><span class="meta">${esc(m ? (m.author || m.packageId || m.path) : '未找到模组目录；ID 会原样保留')}</span></button>
+    <span class="pick-order"${showOrder ? ` title="选择顺序 ${pickIndex + 1}"` : ' hidden'}>${esc(orderText)}</span>
+    <button class="mod-select grow" aria-pressed="${picked}" id="${library ? 'library' : 'active'}-select-${esc(encodeURIComponent(library ? m.path : id))}" data-select="${esc(id)}" title="${esc(name)}"><span class="name">${esc(name)}</span><span class="meta">${esc(m ? (m.author || m.packageId || m.path) : '未找到模组目录；ID 会原样保留')}</span></button>
     <div class="row-indicators">${source}${tags.join('')}<span class="diag-tags">${renderDiagTagsHtml(id, ctx)}</span></div>
     ${library ? (active ? '<span class="tag">已启用</span>' : `<button class="small" data-enable="${esc(id)}" ${!id || m.unparseable ? 'disabled' : ''}>启用</button>`)
       : `<button class="small" data-action="disable" data-id="${esc(id)}">停用</button>`}
@@ -158,9 +164,11 @@ function renderLibraryList(ctx) {
   ctx = ctx || buildListContext();
   const library = libraryMods();
   const visibleLibrary = library.filter(m => matchesMod(m, m.packageId, state.libraryFilter, state.librarySource));
+  pruneSelectionForList('library', visibleLibrary.map(m => m.packageId));
   replaceListHTML(list, visibleLibrary.map(m => renderModRow(m.packageId, -1, m, true, ctx)).join('') || '<div class="empty-state">没有匹配的模组。<p class="note">可以清除筛选，或切换为“全部已安装”。</p></div>');
   $('#libraryCount').textContent = `${visibleLibrary.length} / ${library.length} 项`;
   $('#clearLibraryBtn').hidden = !state.libraryFilter && state.librarySource === 'ALL';
+  updateSelectionBar();
 }
 
 function renderActiveList(ctx) {
@@ -169,9 +177,11 @@ function renderActiveList(ctx) {
   ctx = ctx || buildListContext();
   const visibleActive = state.active.map((id, idx) => ({id, idx, mod: activeEntry(id)}))
     .filter(({id, mod}) => matchesMod(mod, id, state.filter, state.sourceFilter) && matchesProblem(id, ctx));
+  pruneSelectionForList('active', visibleActive.map(({id}) => id));
   replaceListHTML(list, visibleActive.map(({id, idx, mod}) => renderModRow(id, idx, mod, false, ctx)).join('') || `<div class="empty-state">${state.active.length ? '没有匹配的启用模组。' : '启用列表为空。'}<p class="note">从模组库挑选模组，加入当前草稿。</p></div>`);
   $('#activeCount').textContent = `${visibleActive.length} / ${state.active.length} 项`;
   $('#clearActiveBtn').hidden = !state.filter && state.sourceFilter === 'ALL' && state.activeProblem === 'ALL';
+  updateSelectionBar();
 }
 
 function renderWorkspaceLists() {
@@ -246,17 +256,318 @@ function applyActiveOrderChange() {
   if (state.selected) refreshDetailPane();
 }
 
-function syncSelectedRows() {
-  for (const list of [$('#libraryList'), $('#activeList')]) {
-    if (!list) continue;
-    for (const row of $$('.mod-row', list)) {
-      const selected = state.selected && (state.selected.path ? state.selected.path === row.dataset.path : state.selected.id === row.dataset.id);
-      row.classList.toggle('selected', !!selected);
-      const btn = $('.mod-select', row);
-      if (btn) btn.setAttribute('aria-pressed', String(!!selected));
-    }
-    applyRovingTabindex(list);
+function selectionKeyForList(listName) {
+  return listName === 'library' ? 'librarySelection' : 'activeSelection';
+}
+
+function rowListName(row) {
+  return row.closest('#libraryList') ? 'library' : 'active';
+}
+
+function hasWorkspaceSelection() {
+  return state.librarySelection.length > 0 || state.activeSelection.length > 0;
+}
+
+function currentSelectionTarget() {
+  if (state.librarySelection.length) return {list: 'library', ids: state.librarySelection};
+  if (state.activeSelection.length) return {list: 'active', ids: state.activeSelection};
+  return null;
+}
+
+function pruneSelectionForList(listName, visibleIds) {
+  const key = selectionKeyForList(listName);
+  const current = state[key];
+  if (!current.length) return;
+  const visible = new Set(visibleIds);
+  const next = current.filter(id => visible.has(id));
+  if (next.length !== current.length) state[key] = next;
+  if (state.selectionAnchor && state.selectionAnchor.list === listName && !visible.has(state.selectionAnchor.id)) {
+    state.selectionAnchor = null;
   }
+}
+
+function clearListSelectionState(listName) {
+  const key = selectionKeyForList(listName);
+  const hadSelection = state[key].length > 0;
+  if (hadSelection) state[key] = [];
+  if (state.selectionAnchor && state.selectionAnchor.list === listName) state.selectionAnchor = null;
+  return hadSelection;
+}
+
+function clearSelectionState() {
+  state.librarySelection = [];
+  state.activeSelection = [];
+  state.selectionAnchor = null;
+}
+
+function syncListSelectionUI(list, listName) {
+  if (!list) return;
+  const selection = state[selectionKeyForList(listName)];
+  const orderMap = new Map();
+  selection.forEach((id, index) => { if (!orderMap.has(id)) orderMap.set(id, index + 1); });
+  const showOrder = selection.length > 1;
+  for (const row of $$('.mod-row', list)) {
+    const id = row.dataset.id;
+    const order = orderMap.get(id) || 0;
+    const picked = order > 0;
+    row.classList.toggle('selected', picked);
+    const btn = $('.mod-select', row);
+    if (btn) btn.setAttribute('aria-pressed', String(picked));
+    const badge = $('.pick-order', row);
+    if (badge) {
+      const show = showOrder && picked;
+      if (badge.hidden !== !show) badge.hidden = !show;
+      const text = show ? String(order) : '';
+      if (badge.textContent !== text) badge.textContent = text;
+      const title = show ? `选择顺序 ${order}` : '';
+      if (title) { if (badge.title !== title) badge.title = title; }
+      else if (badge.hasAttribute('title')) badge.removeAttribute('title');
+    }
+  }
+  applyRovingTabindex(list);
+}
+
+function refreshSelectionUI() {
+  if (state.page !== 'mods') return;
+  syncListSelectionUI($('#libraryList'), 'library');
+  syncListSelectionUI($('#activeList'), 'active');
+  updateSelectionBar();
+}
+
+function renderSelectionBar(target) {
+  if (!target) return '';
+  const ids = target.ids;
+  if (target.list === 'library') {
+    const rowsById = new Map($$('#libraryList .mod-row').map(row => [row.dataset.id, row]));
+    let actionable = 0;
+    for (const id of ids) {
+      const row = rowsById.get(id);
+      const btn = row && $('[data-enable]', row);
+      if (btn && !btn.disabled) actionable++;
+    }
+    const skipped = ids.length - actionable;
+    return `<span class="selection-summary"><strong>模组库已选 ${ids.length} 项</strong>${skipped ? `<span class="note">${skipped} 项已启用或不可启用，将跳过</span>` : ''}</span>
+      <span class="note selection-hint">Ctrl/Cmd 加选 · Shift 连选 · Ctrl/Cmd+A 全选</span>
+      <div class="selection-actions">
+        <button class="small primary" data-bulk="enable" ${actionable ? '' : 'disabled'} title="按选择序号追加到启用列表末尾，不做智能插入">启用所选（${actionable}）</button>
+        <button class="small" data-bulk="clear">取消选择</button>
+      </div>`;
+  }
+  return `<span class="selection-summary"><strong>启用顺序已选 ${ids.length} 项</strong><span class="note">移动按选择序号</span></span>
+    <span class="note selection-hint">Ctrl/Cmd 加选 · Shift 连选 · Ctrl/Cmd+A 全选</span>
+    <div class="selection-actions">
+      <button class="small" data-bulk="up">上移</button>
+      <button class="small" data-bulk="down">下移</button>
+      <button class="small" data-bulk="top">置顶</button>
+      <button class="small" data-bulk="bottom">置底</button>
+      <button class="small danger" data-bulk="disable">停用所选（${ids.length}）</button>
+      <button class="small" data-bulk="clear">取消选择</button>
+    </div>`;
+}
+
+function updateSelectionBar() {
+  const bar = $('#selectionBar');
+  if (!bar) return;
+  const target = currentSelectionTarget();
+  bar.hidden = !target;
+  bar.innerHTML = renderSelectionBar(target);
+}
+
+function clearWorkspaceSelection() {
+  if (!hasWorkspaceSelection()) return false;
+  clearSelectionState();
+  refreshSelectionUI();
+  return true;
+}
+
+function selectRowDetail(row) {
+  const listName = rowListName(row);
+  openDetail(row.dataset.id, listName === 'library' ? row.dataset.path : '');
+}
+
+function selectSingleRow(row) {
+  const listName = rowListName(row);
+  const id = row.dataset.id;
+  if (listName === 'library') {
+    state.librarySelection = [id];
+    state.activeSelection = [];
+  } else {
+    state.activeSelection = [id];
+    state.librarySelection = [];
+  }
+  state.selectionAnchor = {list: listName, id};
+  refreshSelectionUI();
+  selectRowDetail(row);
+}
+
+function toggleRowSelection(row) {
+  const listName = rowListName(row);
+  const id = row.dataset.id;
+  const key = selectionKeyForList(listName);
+  const selected = state[key].slice();
+  const index = selected.indexOf(id);
+  if (index >= 0) selected.splice(index, 1);
+  else selected.push(id);
+  state[key] = selected;
+  if (listName === 'library') state.activeSelection = [];
+  else state.librarySelection = [];
+  state.selectionAnchor = selected.length ? {list: listName, id} : null;
+  refreshSelectionUI();
+  selectRowDetail(row);
+}
+
+function selectRangeRow(row, keepExisting = false) {
+  const listName = rowListName(row);
+  const list = listName === 'library' ? $('#libraryList') : $('#activeList');
+  const ids = $$('.mod-row', list).map(item => item.dataset.id);
+  const id = row.dataset.id;
+  const anchor = state.selectionAnchor;
+  if (!anchor || anchor.list !== listName || !ids.includes(anchor.id)) {
+    selectSingleRow(row);
+    return;
+  }
+  const start = ids.indexOf(anchor.id);
+  const end = ids.indexOf(id);
+  if (start < 0 || end < 0) {
+    selectSingleRow(row);
+    return;
+  }
+  const range = ids.slice(Math.min(start, end), Math.max(start, end) + 1);
+  const key = selectionKeyForList(listName);
+  let selected;
+  if (keepExisting) {
+    selected = state[key].slice();
+    const seen = new Set(selected);
+    for (const rangeId of range) {
+      if (!seen.has(rangeId)) { seen.add(rangeId); selected.push(rangeId); }
+    }
+  } else {
+    selected = range;
+  }
+  state[key] = selected;
+  if (listName === 'library') state.activeSelection = [];
+  else state.librarySelection = [];
+  refreshSelectionUI();
+  selectRowDetail(row);
+}
+
+function selectAllVisible(listName) {
+  const list = listName === 'library' ? $('#libraryList') : $('#activeList');
+  if (!list) return;
+  const ids = $$('.mod-row', list).map(row => row.dataset.id);
+  if (!ids.length) return;
+  const key = selectionKeyForList(listName);
+  state[key] = ids;
+  if (listName === 'library') state.activeSelection = [];
+  else state.librarySelection = [];
+  if (!state.selectionAnchor || state.selectionAnchor.list !== listName || !ids.includes(state.selectionAnchor.id)) {
+    state.selectionAnchor = {list: listName, id: ids[0]};
+  }
+  refreshSelectionUI();
+}
+
+// 列表按钮未被聚焦时（例如点击了行背景），按最近选择上下文执行全选。
+function selectAllContextList(target) {
+  let listName = '';
+  if (target && target.closest) {
+    const row = target.closest('.mod-row');
+    if (row) listName = rowListName(row);
+    else {
+      const list = target.closest('#libraryList, #activeList');
+      if (list) listName = list.id === 'libraryList' ? 'library' : 'active';
+    }
+  }
+  if (!listName) {
+    const active = document.activeElement;
+    const list = active && active.closest && active.closest('#libraryList, #activeList');
+    if (list) listName = list.id === 'libraryList' ? 'library' : 'active';
+  }
+  if (!listName) {
+    const targetSelection = currentSelectionTarget();
+    if (targetSelection) listName = targetSelection.list;
+    else listName = state.workspaceTab === 'library' ? 'library' : 'active';
+  }
+  selectAllVisible(listName);
+}
+
+function bulkEnableLibrary() {
+  const ids = state.librarySelection.slice();
+  if (!ids.length) return;
+  const rowsById = new Map($$('#libraryList .mod-row').map(row => [row.dataset.id, row]));
+  const actionable = [];
+  for (const id of ids) {
+    const row = rowsById.get(id);
+    const btn = row && $('[data-enable]', row);
+    if (btn && !btn.disabled) actionable.push(id);
+  }
+  const activeKeys = new Set(state.active.map(normId));
+  const toAdd = [];
+  for (const id of actionable) {
+    const key = normId(id);
+    if (!key || activeKeys.has(key)) continue;
+    activeKeys.add(key);
+    toAdd.push(id);
+  }
+  if (!toAdd.length) return;
+  state.active.push(...toAdd);
+  const skipped = ids.length - toAdd.length;
+  clearSelectionState();
+  setDirty(true);
+  renderWorkspaceLists();
+  if (state.selected) refreshDetailPane();
+  toast(`已启用 ${toAdd.length} 项到草稿` + (skipped ? `，跳过 ${skipped} 项` : ''), 'ok');
+}
+
+function bulkDisableActive() {
+  const ids = state.activeSelection.slice();
+  if (!ids.length) return;
+  const removeSet = new Set(ids);
+  const before = state.active.length;
+  state.active = state.active.filter(id => !removeSet.has(id));
+  const removed = before - state.active.length;
+  if (!removed) return;
+  clearSelectionState();
+  setDirty(true);
+  renderWorkspaceLists();
+  if (state.selected) refreshDetailPane();
+  toast(`已停用 ${removed} 项（仅修改草稿）`, 'ok');
+}
+
+function bulkMoveActive(position) {
+  const selection = state.activeSelection.slice();
+  if (!selection.length) return;
+  const selectedSet = new Set(selection);
+  let next;
+  if (position === 'top' || position === 'bottom') {
+    const block = selection.filter(id => state.active.includes(id));
+    if (!block.length) return;
+    const remaining = state.active.filter(id => !selectedSet.has(id));
+    next = position === 'top' ? [...block, ...remaining] : [...remaining, ...block];
+  } else {
+    next = state.active.slice();
+    const n = next.length;
+    if (position === 'up') {
+      for (let i = 1; i < n; i++) {
+        if (selectedSet.has(next[i]) && !selectedSet.has(next[i - 1])) {
+          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+        }
+      }
+    } else if (position === 'down') {
+      for (let i = n - 2; i >= 0; i--) {
+        if (selectedSet.has(next[i]) && !selectedSet.has(next[i + 1])) {
+          [next[i], next[i + 1]] = [next[i + 1], next[i]];
+        }
+      }
+    } else {
+      return;
+    }
+  }
+  if (next.length !== state.active.length || next.every((id, index) => id === state.active[index])) return;
+  state.active = next;
+  setDirty(true);
+  renderActiveList();
+  if (state.selected) refreshDetailPane();
+  updateSelectionBar();
 }
 
 function setDetailOpen(open) {
@@ -270,16 +581,22 @@ function setDetailOpen(open) {
   }
 }
 
-function selectWorkspaceRow(row) {
-  const id = row.dataset.id;
-  openDetail(id, row.closest('#libraryList') ? row.dataset.path : '');
-}
-
 function bindWorkspace() {
   renderWorkspaceLists();
   bindDetail();
   bindIssuePanel();
   bindWorkspaceLayout();
+  const selectionBar = $('#selectionBar');
+  if (selectionBar) selectionBar.onclick = event => {
+    const btn = event.target.closest('[data-bulk]');
+    if (!btn || btn.disabled) return;
+    switch (btn.dataset.bulk) {
+      case 'enable': bulkEnableLibrary(); break;
+      case 'disable': bulkDisableActive(); break;
+      case 'up': case 'down': case 'top': case 'bottom': bulkMoveActive(btn.dataset.bulk); break;
+      case 'clear': clearWorkspaceSelection(); break;
+    }
+  };
   if ($('#clearLocateBtn')) $('#clearLocateBtn').onclick = () => locateMod(state.locate.id, true);
   if ($('#dismissLocateBtn')) $('#dismissLocateBtn').onclick = () => { state.locate = null; render(); };
   $('#showDetailBtn').onclick = () => setDetailOpen(!state.detailOpen);
@@ -292,15 +609,44 @@ function bindWorkspace() {
     try { await api('/api/scan', {method: 'POST', body: {}}); await loadAll(); render(); toast('扫描完成', 'ok'); }
     catch (e) { showError(e); }
   };
-  $('#librarySearch').oninput = e => { state.libraryFilter = e.target.value; scheduleLibraryRender(); };
-  $('#librarySource').onchange = e => { state.librarySource = e.target.value; cancelLibraryRender(); renderLibraryList(); };
-  $('#libraryMode').onchange = e => { state.libraryMode = e.target.value; cancelLibraryRender(); renderLibraryList(); };
-  $('#problemFilter').onchange = e => { state.activeProblem = e.target.value; cancelActiveRender(); renderActiveList(); };
-  $('#modsSearch').oninput = e => { state.filter = e.target.value; scheduleActiveRender(); };
-  $('#sourceFilter').onchange = e => { state.sourceFilter = e.target.value; cancelActiveRender(); renderActiveList(); };
+  $('#librarySearch').oninput = e => {
+    state.libraryFilter = e.target.value;
+    if (clearListSelectionState('library')) refreshSelectionUI();
+    scheduleLibraryRender();
+  };
+  $('#librarySource').onchange = e => {
+    state.librarySource = e.target.value;
+    clearListSelectionState('library');
+    cancelLibraryRender();
+    renderLibraryList();
+  };
+  $('#libraryMode').onchange = e => {
+    state.libraryMode = e.target.value;
+    clearListSelectionState('library');
+    cancelLibraryRender();
+    renderLibraryList();
+  };
+  $('#problemFilter').onchange = e => {
+    state.activeProblem = e.target.value;
+    clearListSelectionState('active');
+    cancelActiveRender();
+    renderActiveList();
+  };
+  $('#modsSearch').oninput = e => {
+    state.filter = e.target.value;
+    if (clearListSelectionState('active')) refreshSelectionUI();
+    scheduleActiveRender();
+  };
+  $('#sourceFilter').onchange = e => {
+    state.sourceFilter = e.target.value;
+    clearListSelectionState('active');
+    cancelActiveRender();
+    renderActiveList();
+  };
   $('#clearLibraryBtn').onclick = () => {
     state.libraryFilter = '';
     state.librarySource = 'ALL';
+    clearListSelectionState('library');
     cancelLibraryRender();
     const input = $('#librarySearch');
     const source = $('#librarySource');
@@ -313,6 +659,7 @@ function bindWorkspace() {
     state.filter = '';
     state.sourceFilter = 'ALL';
     state.activeProblem = 'ALL';
+    clearListSelectionState('active');
     cancelActiveRender();
     const input = $('#modsSearch');
     const source = $('#sourceFilter');
@@ -329,6 +676,12 @@ function bindWorkspace() {
   for (const list of [$('#libraryList'), $('#activeList')]) {
     list.onkeydown = event => {
       if (!event.target.matches('.mod-select')) return;
+      if (event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault();
+        const row = event.target.closest('.mod-row');
+        if (row) toggleRowSelection(row);
+        return;
+      }
       const items = $$('.mod-select', list);
       const index = items.indexOf(event.target);
       const positions = {ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: items.length - 1};
@@ -337,7 +690,10 @@ function bindWorkspace() {
       const next = items[Math.max(0, Math.min(items.length - 1, positions[event.key]))];
       if (!next) return;
       next.focus({preventScroll: true});
-      selectWorkspaceRow(next.closest('.mod-row'));
+      const row = next.closest('.mod-row');
+      if (!row) return;
+      if (event.shiftKey) selectRangeRow(row, false);
+      else selectSingleRow(row);
       const selected = document.getElementById(next.id);
       if (selected) selected.scrollIntoView({block: 'nearest'});
     };
@@ -352,15 +708,22 @@ function bindWorkspace() {
       } else if (disable) {
         state.active = state.active.filter(id => id !== disable.dataset.id);
         applyActiveDraftChange();
-      } else selectWorkspaceRow(row);
+      } else if (event.shiftKey) {
+        selectRangeRow(row, event.ctrlKey || event.metaKey);
+      } else if (event.ctrlKey || event.metaKey) {
+        toggleRowSelection(row);
+      } else {
+        selectSingleRow(row);
+      }
     };
   }
   const list = $('#activeList');
-  let dragIdx = null;
-  let dragRow = null;
+  let dragIds = null;
+  let dragRows = [];
   let dragOverRow = null;
   const clearDragMarkers = () => {
-    if (dragRow) { dragRow.classList.remove('dragging'); dragRow = null; }
+    for (const row of dragRows) row.classList.remove('dragging');
+    dragRows = [];
     if (dragOverRow) { dragOverRow.classList.remove('drag-over'); dragOverRow = null; }
   };
   list.ondragstart = event => {
@@ -368,14 +731,24 @@ function bindWorkspace() {
     const row = event.target.closest('.mod-row');
     if (!row) return;
     clearDragMarkers();
-    dragIdx = Number(row.dataset.index);
-    dragRow = row;
+    const id = row.dataset.id;
+    const selection = state.activeSelection;
+    if (selection.includes(id) && selection.length > 1) {
+      const existing = new Set(state.active);
+      dragIds = selection.filter(selectedId => existing.has(selectedId));
+      const wanted = new Set(dragIds);
+      dragRows = $$('.mod-row', list).filter(item => wanted.has(item.dataset.id));
+      if (!dragIds.length) { dragIds = [id]; dragRows = [row]; }
+    } else {
+      dragIds = [id];
+      dragRows = [row];
+    }
     event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', row.dataset.id);
-    row.classList.add('dragging');
+    event.dataTransfer.setData('text/plain', dragIds.join('\n'));
+    for (const item of dragRows) item.classList.add('dragging');
   };
   list.ondragover = event => {
-    if (dragIdx === null) return;
+    if (!dragIds) return;
     const row = event.target.closest('.mod-row');
     if (!row) return;
     event.preventDefault();
@@ -385,18 +758,34 @@ function bindWorkspace() {
     dragOverRow = row;
     dragOverRow.classList.add('drag-over');
   };
-  list.ondragend = () => { dragIdx = null; clearDragMarkers(); };
+  list.ondragend = () => { dragIds = null; clearDragMarkers(); };
   list.ondrop = event => {
     const row = event.target.closest('.mod-row');
-    if (!row || dragIdx === null) return;
+    if (!row || !dragIds) return;
     event.preventDefault();
-    const idx = Number(row.dataset.index);
-    const from = dragIdx;
-    dragIdx = null;
+    const movingIds = dragIds.slice();
+    const targetIndex = Number(row.dataset.index);
+    const targetId = row.dataset.id;
+    dragIds = null;
     clearDragMarkers();
-    if (idx !== from) {
-      const [moved] = state.active.splice(from, 1);
-      state.active.splice(idx, 0, moved);
+    if (movingIds.includes(targetId)) return;
+    const movingSet = new Set(movingIds);
+    const movingIndices = [];
+    for (let i = 0; i < state.active.length; i++) {
+      if (movingSet.has(state.active[i])) movingIndices.push(i);
+    }
+    if (!movingIndices.length) return;
+    const indexSet = new Set(movingIndices);
+    const remaining = state.active.filter((id, index) => !indexSet.has(index));
+    const beforeCount = movingIndices.filter(index => index < targetIndex).length;
+    const targetNewIndex = targetIndex - beforeCount;
+    const movingDown = Math.min(...movingIndices) < targetIndex;
+    const insertion = movingDown ? targetNewIndex + 1 : targetNewIndex;
+    const block = movingIds.filter(id => state.active.includes(id));
+    remaining.splice(Math.max(0, Math.min(remaining.length, insertion)), 0, ...block);
+    const changed = remaining.length !== state.active.length || remaining.some((id, index) => id !== state.active[index]);
+    if (changed) {
+      state.active = remaining;
       applyActiveOrderChange();
     }
   };
