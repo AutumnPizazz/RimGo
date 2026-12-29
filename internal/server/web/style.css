@@ -108,7 +108,8 @@ details summary { cursor: pointer; font-weight: 600; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; align-items: center; }
 .kv .label { color: var(--muted); }
-.kv input, .kv select { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); width: 100%; }
+.kv input, .kv select, .kv textarea { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); width: 100%; }
+.kv textarea { resize: vertical; }
 .diff-add { color: var(--ok); }
 .diff-del { color: var(--danger); text-decoration: line-through; }
 .note { font-size: 12px; color: var(--muted); }

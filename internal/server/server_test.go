@@ -708,6 +708,56 @@ func TestStateIncludesProbeCandidates(t *testing.T) {
 	}
 }
 
+func TestManualWorkshopDirsSurviveProbeAndRestart(t *testing.T) {
+	f := newFixture(t)
+	customA := filepath.Join(f.root, "custom workshop A")
+	customB := filepath.Join(f.root, "custom workshop B")
+	writeFile(t, filepath.Join(customA, "100", "About", "About.xml"), `<ModMetaData><packageId>custom.workshop.a</packageId><name>A</name></ModMetaData>`)
+	writeFile(t, filepath.Join(customB, "200", "About", "About.xml"), `<ModMetaData><packageId>custom.workshop.b</packageId><name>B</name></ModMetaData>`)
+	c := newClient(t, newTestServer(t, f))
+	check := func(wantDirs []string, wantMods int) {
+		t.Helper()
+		_, state, _ := c.do("GET", "/api/state", nil, nil)
+		paths := state["paths"].(map[string]any)
+		got := toStrings(paths["workshopDirs"])
+		if strings.Join(got, "\n") != strings.Join(wantDirs, "\n") || paths["manual"].(map[string]any)["workshopDirs"] != true {
+			t.Fatalf("manual workshop paths = %v, want %v", paths, wantDirs)
+		}
+		_, mods, _ := c.do("GET", "/api/mods", nil, nil)
+		count := 0
+		for _, raw := range mods["mods"].([]any) {
+			m := raw.(map[string]any)
+			if m["source"] == string(rimworld.SourceSteamWorkshop) {
+				count++
+				if m["packageId"] != "custom.workshop.a" && m["packageId"] != "custom.workshop.b" {
+					t.Fatalf("scanned unconfigured workshop mod: %v", m)
+				}
+			}
+		}
+		if count != wantMods {
+			t.Fatalf("workshop mods = %d, want %d", count, wantMods)
+		}
+	}
+	for _, dirs := range [][]string{{" " + customA + " ", customB, customA, ""}, {}} {
+		resp, _, raw := c.do("POST", "/api/config/update", map[string]any{"workshopDirs": dirs}, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("save paths: %d %s", resp.StatusCode, raw)
+		}
+		var want []string
+		if len(dirs) > 0 {
+			want = []string{customA, customB}
+		}
+		check(want, len(want))
+		resp, _, _ = c.do("POST", "/api/probe/refresh", map[string]any{}, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("reprobe: %d", resp.StatusCode)
+		}
+		check(want, len(want))
+		c = newClient(t, newTestServer(t, f))
+		check(want, len(want))
+	}
+}
+
 func TestSaveConfirmReasons(t *testing.T) {
 	f := newFixture(t)
 	s := newTestServer(t, f)

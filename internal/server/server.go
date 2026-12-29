@@ -127,7 +127,7 @@ func (s *Server) applyPathsToChosen() {
 	} else if s.probe.Chosen.UserDataDir != "" && !cfg.ManualPaths["userDataDir"] {
 		cfg.Paths.UserDataDir = s.probe.Chosen.UserDataDir
 	}
-	if len(cfg.WorkshopDirs) > 0 && cfg.ManualPaths["workshopDirs"] {
+	if cfg.ManualPaths["workshopDirs"] {
 		s.probe.Chosen.WorkshopDirs = append([]string(nil), cfg.WorkshopDirs...)
 	} else if !cfg.ManualPaths["workshopDirs"] {
 		cfg.WorkshopDirs = append([]string(nil), s.probe.Chosen.WorkshopDirs...)

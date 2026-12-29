@@ -758,10 +758,10 @@ function renderSettingsPage() {
   const src = p.sources || {};
   const manual = p.manual || {};
   const probe = st.probe || {};
-  const candidatesFor = (list, inputId) => {
-    if (!list || list.length <= 1) return '';
+  const candidatesFor = (list, inputId, append = false) => {
+    if (!list || !list.length) return '';
     return `<div class="note">候选：${list.map(c =>
-      `<a href="#" data-fill="${esc(inputId)}" data-val="${esc(c.path)}">${esc(c.path)}</a> <span class="note">（${esc(c.detail)}）</span>`
+      `<a href="#" data-fill="${esc(inputId)}" data-val="${esc(c.path)}"${append ? ' data-append="true"' : ''}>${esc(c.path)}</a> <span class="note">（${esc(c.detail)}）</span>`
     ).join('；')}</div>`;
   };
   const fld = (key, label, candidates) => `
@@ -771,7 +771,6 @@ function renderSettingsPage() {
       <div class="note">来源：${esc(src[key] || '未探测')}${manual[key] ? '（手动填写，优先于探测）' : ''}</div>
       ${candidatesFor(candidates, 'path_' + key)}
     </div>`;
-  const workshopDirList = (p.workshopDirs || []).map(d => `<div class="note">${esc(d)}</div>`).join('') || '<span class="muted">未探测到工坊目录</span>';
   const c = state.community || {};
   const priority = (st.ruleSourcePriority || ['user','native','community']).join(' > ');
   const firstRun = !st.firstRunDone;
@@ -784,8 +783,13 @@ function renderSettingsPage() {
         ${fld('gameDir', '游戏目录', probe.gameDirs)}
         ${fld('localModsDir', '本地模组目录', probe.localModDirs)}
         ${fld('userDataDir', '用户数据目录', probe.userDataDirs)}
-        <div class="label">工坊目录</div>
-        <div>${workshopDirList}${(probe.workshopDirs || []).length > 1 ? `<div class="note">候选（${probe.workshopDirs.length}）：${probe.workshopDirs.map(c => esc(c.path)).join('；')}</div>` : ''}</div>
+        <label class="label" for="path_workshopDirs">工坊目录</label>
+        <div>
+          <textarea id="path_workshopDirs" rows="3" placeholder="每行一个工坊目录">${esc((p.workshopDirs || []).join('\n'))}</textarea>
+          <div class="note">来源：${esc(src.workshopDirs || '未探测')}${manual.workshopDirs ? '（手动填写，优先于探测）' : ''}</div>
+          <div class="note">每行一个目录；清空后保存可停止扫描工坊目录。点击候选可追加，手动设置在重新探测后仍保留。</div>
+          ${candidatesFor(probe.workshopDirs, 'path_workshopDirs', true)}
+        </div>
         <div class="label">应用数据目录</div>
         <div><span class="note">${esc(st.dataDir || '')}</span></div>
       </div>
@@ -841,20 +845,30 @@ function bindSettingsPage() {
       e.preventDefault();
       const input = document.getElementById(a.dataset.fill);
       if (input) {
-        input.value = a.dataset.val;
+        input.value = a.dataset.append
+          ? Array.from(new Set([...input.value.split(/\r?\n/).map(p => p.trim()).filter(Boolean), a.dataset.val])).join('\n')
+          : a.dataset.val;
         input.focus();
       }
     };
   });
+  const pathSettings = () => {
+    const req = {
+      paths: {
+        gameDir: $('#path_gameDir').value.trim(),
+        localModsDir: $('#path_localModsDir').value.trim(),
+        userDataDir: $('#path_userDataDir').value.trim(),
+      },
+    };
+    const workshopDirs = Array.from(new Set($('#path_workshopDirs').value.split(/\r?\n/).map(p => p.trim()).filter(Boolean)));
+    // 未改动探测结果时保留自动探测模式。
+    if (JSON.stringify(workshopDirs) !== JSON.stringify(state.state.paths.workshopDirs || [])) req.workshopDirs = workshopDirs;
+    return req;
+  };
   const confirmBtn = $('#confirmFirstRunBtn');
   if (confirmBtn) confirmBtn.onclick = async () => {
-    const paths = {
-      gameDir: $('#path_gameDir').value.trim(),
-      localModsDir: $('#path_localModsDir').value.trim(),
-      userDataDir: $('#path_userDataDir').value.trim(),
-    };
     try {
-      await api('/api/config/update', { method: 'POST', body: { paths, firstRunDone: true } });
+      await api('/api/config/update', { method: 'POST', body: Object.assign(pathSettings(), { firstRunDone: true }) });
       await loadAll(); render(); toast('首次设置已完成', 'ok');
     } catch (e) { showError(e); }
   };
@@ -866,13 +880,8 @@ function bindSettingsPage() {
     } catch (err) { showError(err); }
   };
   $('#savePathsBtn').onclick = async () => {
-    const paths = {
-      gameDir: $('#path_gameDir').value.trim(),
-      localModsDir: $('#path_localModsDir').value.trim(),
-      userDataDir: $('#path_userDataDir').value.trim(),
-    };
     try {
-      await api('/api/config/update', { method: 'POST', body: { paths } });
+      await api('/api/config/update', { method: 'POST', body: pathSettings() });
       await loadAll(); render(); toast('路径已保存并重新扫描', 'ok');
     } catch (e) { showError(e); }
   };

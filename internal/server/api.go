@@ -102,6 +102,7 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	s.probe = scan.Probe(s.env)
 	// 重新探测不覆盖用户手动填写的路径，也不在这里持久化（首次启动确认时才写入配置）。
 	s.mergeProbeResultsLocked()
+	s.applyPathsToChosen()
 	s.scanAndLoad()
 	writeJSON(w, http.StatusOK, s.probeViewLocked())
 }
