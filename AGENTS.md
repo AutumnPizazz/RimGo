@@ -18,3 +18,4 @@ RimGo：用 Go 编写的 RimWorld 1.7 模组管理器，本地 WebUI，通过系
 - 社区规则用 RimSort 的 `communityRules.json` 格式，只作为软约束，第一版不内置规则快照。
 - 跨平台逻辑要能在 Linux 上用注入平台名和临时目录夹具测试，不依赖 Windows 实机。
 - 未决定的事项列在 `docs/07-roadmap.md`，不要在没有用户确认时自行选定。
+- Linux 统一验收用 `scripts/check-linux.sh`，分发验收用 `scripts/check-release.sh`；目标矩阵共用 `scripts/targets.sh`。可选 Chromium 验收由 `RIMGO_BROWSER_TEST=1` 启用，不是应用运行依赖。

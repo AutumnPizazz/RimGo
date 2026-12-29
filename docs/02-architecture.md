@@ -11,7 +11,7 @@ internal/sort/         排序：约束收集、拓扑排序、冲突和环诊断
 internal/scan/         扫描：三平台路径探测、本地与工坊模组发现
 internal/store/        存储：配置方案、备份记录、应用配置
 internal/server/       HTTP：JSON API、静态资源、本地服务防护
-web/                   前端源码，构建产物通过 embed 打进二进制
+internal/server/web/    原生前端源码，直接通过 embed 打进二进制
 ```
 
 领域层只依赖标准库，不依赖 `net/http` 或任何 UI 概念，后续如果要做 CLI 或原生 GUI，复用这一层即可。前端优先用原生 HTML/CSS/JS，不引入构建工具链；确实需要组件化时再评估，构建产物必须能被 `go:embed` 内嵌。
