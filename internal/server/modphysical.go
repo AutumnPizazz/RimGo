@@ -50,10 +50,6 @@ func (s *Server) handleModsPhysical(w http.ResponseWriter, r *http.Request) {
 			writeError(w, newAPIError(http.StatusBadRequest, "mod_not_found", "模组不在当前扫描结果中", p))
 			return
 		}
-		if m.Source != rimworld.SourceLocal && m.Source != rimworld.SourceSteamWorkshop {
-			writeError(w, newAPIError(http.StatusForbidden, "official_mod_protected", "官方模块不支持物理禁用或解除", p))
-			return
-		}
 		targets = append(targets, store.ModDisableTarget{Path: m.Path, PackageID: m.PackageID})
 	}
 

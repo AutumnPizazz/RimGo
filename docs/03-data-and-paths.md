@@ -30,7 +30,7 @@
 
 扫描只关心元数据，不索引 `Defs/` 和贴图：
 
-- 模组根目录下必须有 `About/About.xml`（游戏本体是 `Data/<模块>/About/About.xml`）。只有 `About/About.xml.disabled` 时仍算已安装模组，标记为“物理禁用”：照常解析元数据，但不能通过普通“启用”加入启用草稿。RimGo 支持对本地和工坊模组执行物理禁用/解除，即重命名 `About.xml` 与 `About.xml.disabled`；官方 `LUDEON` 模块禁止操作；两个文件同时存在时报告冲突，不自动删除或覆盖；解除物理禁用不会自动加入启用列表。
+- 模组根目录下必须有 `About/About.xml`（游戏本体是 `Data/<模块>/About/About.xml`）。只有 `About/About.xml.disabled` 时仍算已安装模组，标记为“物理禁用”：照常解析元数据，但不能通过普通“启用”加入启用草稿。RimGo 支持对本地、工坊和官方 `LUDEON` 模块执行物理禁用/解除，即重命名 `About.xml` 与 `About.xml.disabled`，操作可逆；两个文件同时存在时报告冲突，不自动删除或覆盖；解除物理禁用不会自动加入启用列表。
 - 官方模块缺失 `About.xml` 时，从 `<游戏目录>/Data/Core/Defs/Misc/ExpansionDefs/ExpansionDefs.xml` 兜底读取 packageId、名称和描述。
 - `About/Preview.png` 作为缩略图；`LoadFolders.xml` 只读 1.7 相关条目，用于判断模组是否包含当前版本内容，不展开文件级覆盖计算。
 - 工坊模组的目录名记录为 `workshopId`。不处理只有 `.rsc` 文件、没有 `About/About.xml` 的场景模组。

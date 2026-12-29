@@ -19,7 +19,7 @@ RIMGO_BROWSER_TEST=1 go test -count=1 -timeout=180s -run 'TestBrowser(Smoke|Work
 
 `scripts/check-browser.mjs` 和 `scripts/check-workspace.mjs` 默认通过 Node 模块解析寻找 `playwright`；已有独立安装时，可通过 `RIMGO_PLAYWRIGHT_MODULE` 指向包目录，通过 `RIMGO_BROWSER_EXECUTABLE` 指定 Chromium 可执行文件。Go 测试创建临时游戏与应用数据目录，启动真实 HTTP 服务并注入确定的进程检测结果，结束时自动清理夹具。
 
-`TestBrowserSmoke` 验证核心操作与安全写入，`TestBrowserWorkspace` 使用 600 项长名称模组及缺失、重复、损坏条目验证布局和大列表交互，覆盖多选与批量启停/移动/整组拖拽、物理禁用筛选与批量解除及草稿移除、桌面到窄窗的六种尺寸并检查无横向溢出、列表可操作高度、密度、分栏、键盘、窄窗详情及低频页面。可设置 `RIMGO_BROWSER_ARTIFACT_DIR` 保存截图；大列表测试不写 ModsConfig.xml 或新增备份。
+`TestBrowserSmoke` 验证核心操作与安全写入，`TestBrowserWorkspace` 使用 600 项长名称模组及缺失、重复、损坏条目验证布局和大列表交互，覆盖多选与批量启停/移动/整组拖拽、物理禁用筛选与批量解除及草稿移除（含官方模块）、桌面到窄窗的六种尺寸并检查无横向溢出、列表可操作高度、密度、分栏、键盘、窄窗详情及低频页面。可设置 `RIMGO_BROWSER_ARTIFACT_DIR` 保存截图；大列表测试不写 ModsConfig.xml 或新增备份。
 
 ## 统一检查与分发
 

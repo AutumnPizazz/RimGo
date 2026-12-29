@@ -35,19 +35,13 @@ func TestPhysicalDisableAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 官方模块与混合请求都必须整体拒绝，不能先改本地文件。
-	resp, data, _ := c.do("POST", "/api/mods/physical", map[string]any{"disabled": true, "paths": []string{localPath, corePath}}, nil)
-	if resp.StatusCode != http.StatusForbidden || data["code"] != "official_mod_protected" {
-		t.Fatalf("official guard: %d %v", resp.StatusCode, data)
+	// 含未知路径的混合请求整体拒绝，不能先改本地文件。
+	resp, data, _ := c.do("POST", "/api/mods/physical", map[string]any{"disabled": true, "paths": []string{localPath, filepath.Join(f.root, "outside")}}, nil)
+	if resp.StatusCode != http.StatusBadRequest || data["code"] != "mod_not_found" {
+		t.Fatalf("unknown path: %d %v", resp.StatusCode, data)
 	}
 	if _, err := os.Stat(filepath.Join(localPath, "About", "About.xml")); err != nil {
 		t.Fatalf("rejected request changed local mod: %v", err)
-	}
-
-	// 未知路径不能改任意文件。
-	resp, data, _ = c.do("POST", "/api/mods/physical", map[string]any{"disabled": true, "paths": []string{filepath.Join(f.root, "outside")}}, nil)
-	if resp.StatusCode != http.StatusBadRequest || data["code"] != "mod_not_found" {
-		t.Fatalf("unknown path: %d %v", resp.StatusCode, data)
 	}
 	resp, data, _ = c.do("POST", "/api/mods/physical", map[string]any{"disabled": true, "paths": []string{}}, nil)
 	if resp.StatusCode != http.StatusBadRequest || data["code"] != "invalid_request" {
@@ -148,5 +142,36 @@ func TestPhysicalDisableAPI(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(localPath, "About", "About.xml")); err != nil {
 		t.Fatalf("confirmed enable failed: %v", err)
+	}
+
+	// 官方模块同样允许解除和物理禁用；禁用后仍可再解除恢复。
+	s.Process = &store.ProcessDetector{ListProcesses: store.ListProcessNames("bash")}
+	resp, data, _ = c.do("POST", "/api/mods/physical", map[string]any{"disabled": false, "paths": []string{corePath}}, nil)
+	if resp.StatusCode != http.StatusOK || data["success"].(float64) != 1 {
+		t.Fatalf("official enable: %d %v", resp.StatusCode, data)
+	}
+	if _, err := os.Stat(filepath.Join(corePath, "About", "About.xml")); err != nil {
+		t.Fatalf("official About.xml not restored: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(corePath, "About", "About.xml.disabled")); !os.IsNotExist(err) {
+		t.Fatalf("official About.xml.disabled still exists: %v", err)
+	}
+	resp, data, _ = c.do("POST", "/api/mods/physical", map[string]any{"disabled": true, "paths": []string{corePath}}, nil)
+	if resp.StatusCode != http.StatusOK || data["success"].(float64) != 1 {
+		t.Fatalf("official disable: %d %v", resp.StatusCode, data)
+	}
+	if _, err := os.Stat(filepath.Join(corePath, "About", "About.xml.disabled")); err != nil {
+		t.Fatalf("official About.xml.disabled not created: %v", err)
+	}
+	_, modsResp, _ = c.do("GET", "/api/mods", nil, nil)
+	for _, raw := range modsResp["mods"].([]any) {
+		m := raw.(map[string]any)
+		if m["packageId"] == "ludeon.rimworld" && m["disabled"] != true {
+			t.Fatalf("official disable state not refreshed: %v", m)
+		}
+	}
+	resp, data, _ = c.do("POST", "/api/mods/physical", map[string]any{"disabled": false, "paths": []string{corePath}}, nil)
+	if resp.StatusCode != http.StatusOK || data["success"].(float64) != 1 {
+		t.Fatalf("official re-enable: %d %v", resp.StatusCode, data)
 	}
 }

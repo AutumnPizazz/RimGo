@@ -288,10 +288,12 @@ try {
   assert.match(await page.locator('#libraryList [data-id="ui.catalog.598"]').textContent(), /物理禁用/);
   assert.equal(await page.locator('#libraryList [data-id="ui.catalog.598"] [data-enable]').isDisabled(), true);
 
+  await page.locator('#clearLibraryBtn').click();
   await page.locator('#libraryPhysical').selectOption('disabled');
-  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 2);
-  await page.locator('#libraryList .mod-select').first().click();
-  await page.keyboard.press('Control+a');
+  // 官方夹具 Core/Royalty 也是物理禁用且仍在启用列表中，筛选会一并列出以便解除。
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 4);
+  await page.locator('#libraryList [data-select="ui.catalog.598"]').click();
+  await page.locator('#libraryList [data-select="ui.catalog.599"]').click({modifiers: ['Control']});
   assert.equal(await page.locator('#selectionBar [data-bulk="physical-enable"]').textContent(), '解除物理禁用（2）');
   assert.equal(await page.locator('#selectionBar [data-bulk="enable"]').isDisabled(), true);
   await page.locator('#selectionBar [data-bulk="physical-enable"]').click();
@@ -299,7 +301,18 @@ try {
   await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('已解除物理禁用 2 项'));
   assert.equal(await modDisabled('ui.catalog.598'), false);
   assert.equal(await modDisabled('ui.catalog.599'), false);
-  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 0);
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 2);
+  assert.equal(await modDisabled('ludeon.rimworld'), true);
+  await page.locator('#libraryList [data-select="ludeon.rimworld"]').click();
+  assert.equal(await page.locator('#selectionBar [data-bulk="physical-enable"]').textContent(), '解除物理禁用（1）');
+  await page.locator('#selectionBar [data-bulk="physical-enable"]').click();
+  await page.locator('#confirmOk').waitFor();
+  assert.match(await page.locator('#confirmMessage').textContent(), /官方模块/);
+  await page.locator('#confirmOk').click();
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('已解除物理禁用 1 项'));
+  assert.equal(await modDisabled('ludeon.rimworld'), false);
+  await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
+  assert.doesNotMatch(await page.locator('#activeList .mod-row[data-id="ludeon.rimworld"]').textContent(), /物理禁用/);
   await page.locator('#clearLibraryBtn').click();
   await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length > 200);
 
@@ -332,6 +345,12 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length > 200);
 
   await page.locator('#libraryMode').selectOption('all');
+  await page.locator('#libraryList [data-select="ludeon.rimworld"]').click();
+  assert.equal(await page.locator('#selectionBar [data-bulk="physical-disable"]').textContent(), '物理禁用（1）');
+  await page.locator('#selectionBar [data-bulk="physical-disable"]').click();
+  await page.locator('#confirmCancel').waitFor();
+  assert.match(await page.locator('#confirmMessage').textContent(), /官方模块/);
+  await page.locator('#confirmCancel').click();
   await page.locator('#librarySearch').fill('Workshop Duplicate');
   await page.waitForFunction(() => document.querySelectorAll('#libraryList .mod-row').length === 1);
   await page.locator('#libraryList .mod-select').click();
@@ -353,5 +372,5 @@ try {
   const backups = await page.evaluate(async () => (await (await fetch('/api/backups')).json()).backups);
   assert.deepEqual(backups, []);
   assert.deepEqual(errors, []);
-  console.log('通过：600 项模组夹具、305 项启用列表、长名称、缺失/重复副本、键盘选中、多选批量启停移动与整组拖拽、物理禁用筛选与批量解除及草稿移除、滚动保持、分栏指针/键盘、密度和六种窗口尺寸；所有操作均未写入游戏。');
+  console.log('通过：600 项模组夹具、305 项启用列表、长名称、缺失/重复副本、键盘选中、多选批量启停移动与整组拖拽、本地/工坊/官方模组的物理禁用筛选与批量解除及草稿移除、滚动保持、分栏指针/键盘、密度和六种窗口尺寸；所有操作均未写入 ModsConfig.xml。');
 } finally { await browser.close(); }

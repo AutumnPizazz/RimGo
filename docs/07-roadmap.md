@@ -17,7 +17,7 @@
 - **许可证**：MITNC-1.0（MIT + NO CLAUDE License），版权行为项目作者 AutumnPizazz，全文在根目录 `LICENSE`。它是 source-available 许可而不是 OSI 开源许可，GitHub 会显示为 Other；不能与 GPL/AGPL 代码混用。
 - **社区规则**：沿用 RimSort `communityRules.json` 的格式和地址，第一版不内置快照、启动不联网，设置页手动下载并缓存，全部按软约束处理，详见 `04-sorting.md`。
 - **用户规则**：第一版只支持单模组的 `loadAfter`、`loadBefore`、`loadTop`、`loadBottom`，存 `rules/user.json`，结构同社区规则的单条记录；不做“动态规则”。
-- **About.xml.disabled**：扫描时识别为已安装但物理禁用并照常解析元数据；官方模块缺失 `About.xml` 时从 `ExpansionDefs.xml` 兜底读取名称和描述。RimGo 支持本地与工坊模组的物理禁用/解除（改名 `About.xml` ↔ `About.xml.disabled`），官方模块禁止操作；禁用启用草稿中的模组确认后同时从草稿移除，解除不自动启用；不覆盖或删除冲突文件；不做严格禁用模式，见 05、06。
+- **About.xml.disabled**：扫描时识别为已安装但物理禁用并照常解析元数据；官方模块缺失 `About.xml` 时从 `ExpansionDefs.xml` 兜底读取名称和描述。RimGo 支持本地、工坊与官方模组的物理禁用/解除（改名 `About.xml` ↔ `About.xml.disabled`，操作可逆）；禁用启用草稿中的模组确认后同时从草稿移除，解除不自动启用；不覆盖或删除冲突文件；不做严格禁用模式，见 05、06。
 - **缺失与重复模组**：`activeMods` 中找不到模组的 ID 原样保留并报告缺失；重复 packageId 仍报告，副本选择和 `_steam` 后缀规则见 `03-data-and-paths.md`。
 - **版本块与旧式 ID**：`*ByVersion` 命中 `<v1.7>` 时整体替换基础块，空块等同清空，`forceLoad*` 始终叠加；缺失 packageId 时生成旧式 ID 并标记，规则见 `03-data-and-paths.md`。
 - **新建与保存校验**：缺少 `ModsConfig.xml` 时经用户确认后新建；保存前校验 Core 和已启用的官方 DLC，识别异常时默认取消“仍然保存”确认，见 `05-safe-writes.md`。

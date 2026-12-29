@@ -27,7 +27,7 @@ function libraryMods() {
     seen.add(key);
     return true;
   }).map(m => m.unparseable ? m : activeEntry(active.get(normId(m.packageId)) || m.packageId) || m)
-    .filter(m => state.libraryMode === 'all' || !active.has(normId(m.packageId)));
+    .filter(m => state.libraryMode === 'all' || state.libraryPhysical === 'disabled' || !active.has(normId(m.packageId)));
 }
 
 function matchesLibraryPhysical(m) {
@@ -43,7 +43,7 @@ function libraryModForSelectionRow(row) {
 }
 
 function isPhysicalToggleEligible(m) {
-  return !!(m && m.path && m.aboutPath && (m.source === 'LOCAL' || m.source === 'STEAM_WORKSHOP'));
+  return !!(m && m.path && m.aboutPath && (m.source === 'LOCAL' || m.source === 'STEAM_WORKSHOP' || m.source === 'LUDEON'));
 }
 
 function librarySelectionPhysicalInfo() {
@@ -55,7 +55,6 @@ function librarySelectionPhysicalInfo() {
     const enableBtn = $('[data-enable]', row);
     if (enableBtn && !enableBtn.disabled) info.enableable++;
     const m = libraryModForSelectionRow(row);
-    if (!isPhysicalToggleEligible(m)) continue;
     const target = {
       path: row.dataset.path || m.path,
       id: row.dataset.id,
@@ -63,8 +62,10 @@ function librarySelectionPhysicalInfo() {
       name: m.name || m.packageId || row.dataset.path,
       source: m.source,
     };
-    if (m.disabled) info.enableTargets.push(target);
-    else {
+    if (!isPhysicalToggleEligible(m)) continue;
+    if (m.disabled) {
+      info.enableTargets.push(target);
+    } else {
       info.disableTargets.push(target);
       if (state.active.some(activeId => normId(activeId) === normId(row.dataset.id))) info.activeCount++;
     }
@@ -573,6 +574,7 @@ async function bulkSetPhysicalDisabled(disabled) {
   const shown = targets.slice(0, 5).map(t => t.name || t.packageId || t.path);
   const names = shown.join('、') + (targets.length > shown.length ? ` 等 ${targets.length} 个` : '');
   const workshop = targets.filter(t => t.source === 'STEAM_WORKSHOP').length;
+  const official = targets.filter(t => t.source === 'LUDEON').length;
   const activeCount = disabled ? info.activeCount : 0;
   const lines = [];
   if (disabled) {
@@ -581,6 +583,11 @@ async function bulkSetPhysicalDisabled(disabled) {
   } else {
     lines.push(`将解除以下 ${targets.length} 个模组的物理禁用：`, names, '');
     lines.push('会把各自的 About/About.xml.disabled 重命名回 About.xml；不会自动加入启用列表。');
+  }
+  if (official) {
+    lines.push('', disabled
+      ? `其中 ${official} 个是官方模块，物理禁用后游戏将不再识别它们，可随时在本页解除。`
+      : `其中 ${official} 个是官方模块，将恢复官方 About.xml。`);
   }
   if (workshop) lines.push('', `其中 ${workshop} 个来自工坊，Steam 更新或文件校验时可能被还原。`);
   if (activeCount) lines.push('', `其中 ${activeCount} 个当前在启用草稿中，确认后会同时从草稿移除（不会立即写入 ModsConfig.xml）。`);
