@@ -9,8 +9,13 @@ import (
 	"rimgo/internal/rimworld"
 )
 
+// cacheSchema 变更扫描结果解释规则时递增，强制旧缓存重新扫描。
+const cacheSchema = 2
+
 // Cache 是扫描结果缓存，带每个目录的 mtime 指纹。
 type Cache struct {
+	// Schema 是缓存结构/解释版本。
+	Schema int `json:"schema"`
 	// Stamp 是目录路径到修改时间的映射，任意一项变化即缓存失效。
 	Stamp map[string]int64 `json:"stamp"`
 	Mods  []*rimworld.Mod  `json:"mods"`
@@ -90,7 +95,7 @@ func LoadCache(path string) *Cache {
 		return nil
 	}
 	var c Cache
-	if err := json.Unmarshal(data, &c); err != nil || c.Stamp == nil {
+	if err := json.Unmarshal(data, &c); err != nil || c.Stamp == nil || c.Schema != cacheSchema {
 		return nil
 	}
 	return &c
@@ -127,7 +132,7 @@ func ScanCached(in ScanInput, cachePath string) (*ScanResult, bool) {
 		return &ScanResult{Mods: cached.Mods, Notes: cached.Notes}, true
 	}
 	res := Scan(in)
-	_ = SaveCache(cachePath, &Cache{Stamp: stamp, Mods: res.Mods, Notes: res.Notes})
+	_ = SaveCache(cachePath, &Cache{Schema: cacheSchema, Stamp: stamp, Mods: res.Mods, Notes: res.Notes})
 	return res, false
 }
 

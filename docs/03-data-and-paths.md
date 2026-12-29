@@ -40,7 +40,7 @@
 只解析 1.7 生效的字段，未知字段忽略：`packageId`、`name`、`author`、`description`、`supportedVersions`、`modDependencies`、`loadAfter`/`loadBefore`、`forceLoadAfter`/`forceLoadBefore`、`incompatibleWith`，以及对应的 `*ByVersion` 版本块。
 
 - `packageId` 统一转小写比较；缺失或为空时按 RimWorld 旧式 ID 算法生成并标记为旧式 ID，缺少 `author` 或 `name` 无法生成时记为无法解析。
-- `supportedVersions` 存在但不含 `1.7` 视为版本不支持，缺失视为版本未知。
+- `supportedVersions` 存在但不含 `1.7` 视为版本不支持，普通模组缺失视为版本未知；官方 `LUDEON` 模块缺失时用探测到的游戏版本主次号（如 `1.7`）补全。
 - `modDependencies` 支持 `alternativePackageIds`，任意一个满足即算满足。
 - 版本块匹配 `<v1.7>`，也接受 `1.7` 或以 `v1.7` 开头的键。命中时整体替换对应的基础块，不再合并，空块等同清空；`forceLoadAfter`/`forceLoadBefore` 不受版本块影响，始终与基础块叠加；其他版本块忽略。
 

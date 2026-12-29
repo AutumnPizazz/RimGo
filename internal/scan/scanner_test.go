@@ -123,6 +123,9 @@ func TestScanFixtures(t *testing.T) {
 	if core == nil || !core.Disabled || core.Source != SourceLudeon {
 		t.Errorf("core = %+v", core)
 	}
+	if core != nil && (!core.HasSupportedVersions || len(core.SupportedVersions) != 1 || core.SupportedVersions[0] != "1.7") {
+		t.Errorf("core supported versions = %+v", core)
+	}
 	if core != nil && core.Description != "Core RimWorld content." && core.Description == "" {
 		t.Errorf("core description fallback failed: %+v", core)
 	}
@@ -162,6 +165,9 @@ func TestScanOfficialWithoutAboutUsesExpansionDefs(t *testing.T) {
 	m := res.Mods[0]
 	if m.Name != "Core" || m.Description != "Core desc" || !m.Disabled {
 		t.Errorf("fallback metadata = %+v", m)
+	}
+	if !m.HasSupportedVersions || len(m.SupportedVersions) != 1 || m.SupportedVersions[0] != "1.7" {
+		t.Errorf("fallback official supported versions = %+v", m)
 	}
 }
 

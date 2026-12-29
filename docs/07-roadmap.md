@@ -23,7 +23,7 @@
 - **新建与保存校验**：缺少 `ModsConfig.xml` 时经用户确认后新建；保存前校验 Core 和已启用的官方 DLC，识别异常时默认取消“仍然保存”确认，见 `05-safe-writes.md`。
 - **分层强度**：第 0 层（内置名单及其递归依赖）是硬约束；第 1 层和第 3 层（`loadTop`、框架、`loadBottom`）按软约束路由，被挤出时只提示，第 1 层含 RimCrow 的框架模糊判定，见 `04-sorting.md`。
 - **环消解**：按来源优先级加权（社区 < 原生普通 < 用户 < 依赖与 `forceLoad*`），反复删除权重最小的边，平手按包名稳定，并记录完整环路径和肇事规则，见 `04-sorting.md`。
-- **supportedVersions 分级**：存在但不含 1.7 报 `unsupported_version`，缺失报 `unknown_version`，只声明 1.6 及以上按软警告。
+- **supportedVersions 分级**：存在但不含 1.7 报 `unsupported_version`，普通模组缺失报 `unknown_version`，只声明 1.6 及以上按软警告；官方 `LUDEON` 模块缺失时用探测到的游戏版本主次号补全（如 Core 的 `About.xml` 不声明版本），避免误报版本未知。
 - **工作台多选与批量操作**：借鉴 RimSort 的扩展选择、批量拖拽与 RimCrow 的修饰键选择、选择序号和置顶置底思路，不复用代码；采用修饰键点选而非勾选框，保留单击查看详情和行内启停。选择按列表隔离，搜索、筛选或范围变化时清空对应选择；批量操作只作用于可见项，普通启停与排序只改草稿，物理禁用/解除作为独立文件操作需要确认，也不引入“移除”第二语义；库批量启用按选择顺序追加末尾、不做智能插入；选择只保存在本次页面会话。交互细节见 06。
 - **端口**：默认 `-addr 127.0.0.1:0` 每次由系统分配，已用端口只记录不复用；显式传 `-addr` 才固定端口。
 - **方案导入导出**：导出 RimSort 的 JSON 格式（`version`、`activeMods`、`knownExpansions`）；导入同时接受 RimSort JSON 和 RimSort 能读的 XML 列表（`ModsConfigData`、`.rml`、`.rws` 存档的 `modIds`）。参考 RimSort 的 `app/services/mod_list_parser.py` 和 `app/controllers/troubleshooting_controller.py`。

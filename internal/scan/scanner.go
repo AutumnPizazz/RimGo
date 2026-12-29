@@ -42,6 +42,10 @@ func Scan(in ScanInput) *ScanResult {
 
 	// 官方模块：每个游戏目录的 Data/<模块>
 	for _, gd := range gameDirs {
+		officialVersion := ""
+		if version, ok := readVersionTxt(gd); ok {
+			officialVersion = gameMajorMinor(version)
+		}
 		expansionDefs := readExpansionDefs(filepath.Join(gd, "Data", "Core", "Defs", "Misc", "ExpansionDefs", "ExpansionDefs.xml"))
 		entries, err := os.ReadDir(filepath.Join(gd, "Data"))
 		if err != nil {
@@ -67,6 +71,11 @@ func Scan(in ScanInput) *ScanResult {
 			}
 			if mod == nil {
 				continue
+			}
+			// 官方模块版本跟随游戏本体；Core 的 About.xml 通常不声明 supportedVersions。
+			if officialVersion != "" && !mod.HasSupportedVersions {
+				mod.HasSupportedVersions = true
+				mod.SupportedVersions = []string{officialVersion}
 			}
 			key := filepath.Clean(mod.Path)
 			if seenPath[key] {
@@ -122,6 +131,30 @@ func Scan(in ScanInput) *ScanResult {
 		return a.Path < b.Path
 	})
 	return res
+}
+
+// gameMajorMinor 从 Version.txt（如 1.7.5041 rev1065）提取主次版本号。
+func gameMajorMinor(version string) string {
+	v := strings.TrimSpace(strings.TrimPrefix(version, "\xEF\xBB\xBF"))
+	if i := strings.IndexAny(v, " \t\r\n"); i >= 0 {
+		v = v[:i]
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	major, minor := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	if major == "" || minor == "" {
+		return ""
+	}
+	for _, part := range []string{major, minor} {
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return ""
+			}
+		}
+	}
+	return major + "." + minor
 }
 
 func scanModRoot(res *ScanResult, root string, source ModSource, seenPath map[string]bool) {

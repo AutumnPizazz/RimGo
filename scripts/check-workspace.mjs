@@ -42,6 +42,7 @@ try {
   assert.equal(await page.locator('#activeList .mod-row').count(), fixture.activeCount);
   assert(await page.locator('#libraryList .mod-row').count() >= 300);
   assert.equal(await page.locator('#activeList [data-id="ui.duplicate_steam"] .name').textContent(), 'Workshop Duplicate');
+  assert.doesNotMatch(await page.locator('#activeList .mod-row[data-id="ludeon.rimworld"]').textContent(), /版本未知/);
   assert.match(await page.locator('#activeList .mod-row[data-id="missing.example_steam"]').textContent(), /缺失/);
   await page.locator('#activeList [data-select="ui.duplicate_steam"]').click();
   assert.equal(await page.locator('#modDetail h2').textContent(), 'Workshop Duplicate');

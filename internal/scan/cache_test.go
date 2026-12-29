@@ -3,6 +3,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -26,6 +27,17 @@ func TestScanCachedHitAndInvalidate(t *testing.T) {
 	res2, hit2 := ScanCached(in, cachePath)
 	if !hit2 || len(res2.Mods) != 1 {
 		t.Fatalf("second scan should hit cache: hit=%v mods=%d", hit2, len(res2.Mods))
+	}
+	// 旧 schema 缓存不再复用，避免沿用缺失官方支持版本的旧扫描结果。
+	raw, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cachePath, []byte(strings.Replace(string(raw), `"schema":2`, `"schema":1`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, hit := ScanCached(in, cachePath); hit {
+		t.Fatal("old cache schema should miss")
 	}
 	// 新增模组后缓存失效
 	time.Sleep(10 * time.Millisecond)
